@@ -9,7 +9,7 @@
 //! snapshots of that game, so a file that didn't change takes no extra space and isn't read
 //! again. Export turns a snapshot back into a normal format 2 zip.
 
-use anyhow::{bail, Context, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -17,7 +17,11 @@ use std::{
     path::{Path, PathBuf},
 };
 use walkdir::WalkDir;
-use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
+use zip::{
+    read::ZipFile,
+    write::{FileOptions, SimpleFileOptions},
+    AesMode, CompressionMethod, ZipArchive, ZipWriter,
+};
 
 use crate::{config::Config, paths, registry};
 
@@ -26,6 +30,42 @@ pub const SAFETY_NOTE: &str = "before-restore";
 pub const SNAP_EXT: &str = "svb";
 const DATA_DIR: &str = "data";
 const LOCK_FILE: &str = ".lock";
+
+/// The password that locks the second copies (see `mirror_one`). Locked zips are standard
+/// AES-256 zips, so 7-Zip or WinRAR open them too with the same password.
+static PASSWORD: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+pub fn set_password(pw: Option<String>) {
+    if let Ok(mut p) = PASSWORD.write() {
+        *p = pw.filter(|p| !p.is_empty());
+    }
+}
+
+fn password() -> Option<String> {
+    PASSWORD.read().ok()?.clone()
+}
+
+/// Zip options; locked with AES-256 when `pw` is given.
+fn zip_opts(pw: Option<&str>) -> FileOptions<'_, ()> {
+    let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+    match pw {
+        Some(pw) => opts.with_aes_encryption(AesMode::Aes256, pw),
+        None => opts,
+    }
+}
+
+/// Opens zip entry `i`, unlocking it with the password when it's locked.
+fn open_entry<R: Read + Seek>(ar: &mut ZipArchive<R>, i: usize) -> Result<ZipFile<'_, R>> {
+    let locked = ar.by_index_raw(i)?.encrypted();
+    if !locked {
+        return Ok(ar.by_index(i)?);
+    }
+    let pw = password().context("this backup is locked with a password; enter it in Settings > Second copy")?;
+    ar.by_index_decrypt(i, pw.as_bytes()).map_err(|e| match e {
+        zip::result::ZipError::InvalidPassword => anyhow!("wrong password for this locked backup"),
+        e => e.into(),
+    })
+}
 
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug, Default)]
 #[serde(rename_all = "lowercase")]
@@ -607,11 +647,11 @@ pub fn read_manifest(zip: &Path) -> Result<Manifest> {
     }
     let f = fs::File::open(zip).with_context(|| format!("can't open {}", zip.display()))?;
     let mut ar = ZipArchive::new(f).with_context(|| format!("{} is not a valid zip", zip.display()))?;
-    let mut entry = ar
-        .by_name(MANIFEST)
+    let i = ar
+        .index_for_name(MANIFEST)
         .with_context(|| format!("{} is not a SaveVault backup (no {MANIFEST})", zip.display()))?;
     let mut text = String::new();
-    entry.read_to_string(&mut text)?;
+    open_entry(&mut ar, i)?.read_to_string(&mut text)?;
     let mut m: Manifest = serde_json::from_str(&text)?;
     if m.format < 2 && m.roots.is_empty() {
         if let Some(source) = m.source.take() {
@@ -803,7 +843,7 @@ fn extract_zip(zip: &Path, m: &Manifest, targets: &[PathBuf]) -> Result<Extracte
     let mut files = 0;
     let mut regs: Vec<(usize, Vec<u8>)> = Vec::new();
     for i in 0..ar.len() {
-        let mut e = ar.by_index(i)?;
+        let mut e = open_entry(&mut ar, i)?;
         // enclosed_name refuses `..` and absolute paths, so a bad zip can't write outside the target.
         let Some(name) = e.enclosed_name() else { continue };
         let parts: Vec<String> = name.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
@@ -845,15 +885,15 @@ fn extract_zip(zip: &Path, m: &Manifest, targets: &[PathBuf]) -> Result<Extracte
     Ok((files, regs))
 }
 
-/// Turns a snapshot into a normal zip (format 2) that works on its own.
-pub fn snapshot_to_zip(snap: &Path, out: &Path) -> Result<()> {
+/// Turns a snapshot into a normal zip (format 2) that works on its own; locked when `pw` is given.
+pub fn snapshot_to_zip(snap: &Path, out: &Path, pw: Option<&str>) -> Result<()> {
     let mut m = read_manifest(snap)?;
     let dir = snap.parent().context("bad backup path")?;
     let part = out.with_extension("zip.part");
     let r = (|| -> Result<()> {
         let f = fs::File::create(&part).with_context(|| format!("can't create {}", part.display()))?;
         let mut zw = ZipWriter::new(io::BufWriter::new(f));
-        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        let opts = zip_opts(pw);
         for (root, rel) in &m.dirs {
             zw.add_directory(format!("files/{root}/{rel}"), opts)?;
         }
@@ -946,7 +986,7 @@ pub fn export(root: &Path, game: &str, dest: &Path, all: bool) -> Result<Vec<Pat
     for b in list.iter().take(take) {
         if is_snapshot(&b.path) {
             let to = dest.join(b.path.with_extension("zip").file_name().unwrap());
-            snapshot_to_zip(&b.path, &to)?;
+            snapshot_to_zip(&b.path, &to, None)?;
             out.push(to);
         } else {
             let to = dest.join(b.path.file_name().unwrap());
@@ -971,6 +1011,337 @@ pub fn prune(root: &Path, game: &str, keep: usize) -> Result<usize> {
     }
     collect_garbage(&game_dir(root, game))?;
     Ok(n)
+}
+
+// ---------------------------------------------------------------- second copy
+
+/// A copy of a backup that works on its own (a normal zip), locked when `pw` is given.
+pub fn write_portable(backup: &Path, out: &Path, pw: Option<&str>) -> Result<()> {
+    if is_snapshot(backup) {
+        return snapshot_to_zip(backup, out, pw);
+    }
+    let part = out.with_extension("zip.part");
+    let r = (|| -> Result<()> {
+        let mut ar = ZipArchive::new(fs::File::open(backup)?)?;
+        let locked = (0..ar.len()).any(|i| ar.by_index_raw(i).map(|e| e.encrypted()).unwrap_or(false));
+        if pw.is_none() && !locked {
+            fs::copy(backup, &part).with_context(|| format!("can't copy to {}", part.display()))?;
+            return Ok(());
+        }
+        let f = fs::File::create(&part).with_context(|| format!("can't create {}", part.display()))?;
+        let mut zw = ZipWriter::new(io::BufWriter::new(f));
+        let opts = zip_opts(pw);
+        for i in 0..ar.len() {
+            let mut e = open_entry(&mut ar, i)?;
+            let name = e.name().to_string();
+            if e.is_dir() {
+                zw.add_directory(name, opts)?;
+            } else {
+                zw.start_file(name, opts.large_file(e.size() >= 0xFFFF_FFFF))?;
+                io::copy(&mut e, &mut zw)?;
+            }
+        }
+        zw.finish()?.flush()?;
+        Ok(())
+    })();
+    match r {
+        Ok(()) => {
+            fs::rename(&part, out)?;
+            Ok(())
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
+/// Where the second copy of a backup goes: `<mirror>/<game>/<backup name>.zip`.
+pub fn mirror_path(mirror: &Path, game: &str, backup: &Path) -> PathBuf {
+    let name = backup.with_extension("zip");
+    game_dir(mirror, game).join(name.file_name().unwrap_or_default())
+}
+
+/// Puts a second copy of one backup in the mirror folder (skipped if it's already there).
+/// Returns true if it copied.
+pub fn mirror_one(backup: &Path, mirror: &Path, game: &str) -> Result<bool> {
+    let to = mirror_path(mirror, game, backup);
+    if to.exists() {
+        return Ok(false);
+    }
+    fs::create_dir_all(to.parent().unwrap())
+        .with_context(|| format!("the second copy folder {} isn't reachable (drive unplugged?)", mirror.display()))?;
+    write_portable(backup, &to, password().as_deref())?;
+    Ok(true)
+}
+
+/// Keeps the newest `keep` second copies of a game. Returns how many were deleted.
+pub fn prune_mirror(mirror: &Path, game: &str, keep: usize) -> Result<usize> {
+    let mut list: Vec<PathBuf> = fs::read_dir(game_dir(mirror, game))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("zip")))
+        .collect();
+    // Names are "<game>_<date>_<time>...", so name order is time order.
+    list.sort();
+    let mut n = 0;
+    while list.len() > keep.max(1) {
+        let p = list.remove(0);
+        fs::remove_file(&p).with_context(|| format!("can't delete {}", p.display()))?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+// ---------------------------------------------------------------- check
+
+#[derive(Default)]
+pub struct CheckReport {
+    pub files: u64,
+    /// One line per broken or missing file.
+    pub problems: Vec<String>,
+}
+
+/// blake3 of everything `r` gives, and how many bytes.
+fn hash_reader(r: &mut dyn Read) -> io::Result<(String, u64)> {
+    let mut h = blake3::Hasher::new();
+    let mut buf = vec![0u8; 256 * 1024];
+    let mut n = 0u64;
+    loop {
+        match r.read(&mut buf) {
+            Ok(0) => break,
+            Ok(k) => {
+                h.update(&buf[..k]);
+                n += k as u64;
+            }
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok((h.finalize().to_hex().to_string(), n))
+}
+
+fn entry_label(m: &Manifest, root: usize, path: &str) -> String {
+    let base = m.roots.get(root).map(|r| paths::expand(&r.source));
+    let base_name = base.as_ref().and_then(|b| b.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    if path.is_empty() {
+        base_name
+    } else if m.roots.len() > 1 {
+        format!("{base_name}/{path}")
+    } else {
+        path.to_string()
+    }
+}
+
+/// Reads every file of a backup and checks it against what was saved, so a broken backup
+/// shows up now instead of on the day it's needed. `seen` remembers stored files already
+/// checked (snapshots of one game share them).
+pub fn check(path: &Path, seen: &mut std::collections::HashSet<String>) -> Result<CheckReport> {
+    let m = read_manifest(path)?;
+    let mut r = CheckReport::default();
+    if is_snapshot(path) {
+        let dir = path.parent().context("bad backup path")?;
+        for e in &m.entries {
+            r.files += 1;
+            if seen.contains(&e.hash) {
+                continue;
+            }
+            let label = entry_label(&m, e.root, &e.path);
+            match open_blob(dir, &e.hash).and_then(|mut b| Ok(hash_reader(&mut b)?)) {
+                Ok((h, n)) if h == e.hash && n == e.size => {
+                    seen.insert(e.hash.clone());
+                }
+                Ok(_) => r.problems.push(format!("{label}: contents don't match")),
+                Err(err) => r.problems.push(format!("{label}: {err:#}")),
+            }
+        }
+        for (n, h) in m.reg_blobs.iter().enumerate() {
+            if seen.contains(h) {
+                continue;
+            }
+            match open_blob(dir, h).and_then(|mut b| Ok(hash_reader(&mut b)?)) {
+                Ok((got, _)) if &got == h => {
+                    seen.insert(h.clone());
+                }
+                Ok(_) => r.problems.push(format!("registry #{n}: contents don't match")),
+                Err(err) => r.problems.push(format!("registry #{n}: {err:#}")),
+            }
+        }
+        return Ok(r);
+    }
+    let mut ar = ZipArchive::new(fs::File::open(path)?).with_context(|| format!("{} is not a valid zip", path.display()))?;
+    for i in 0..ar.len() {
+        let name = ar.by_index_raw(i).map(|e| e.name().to_string()).unwrap_or_else(|_| format!("#{i}"));
+        let mut e = match open_entry(&mut ar, i) {
+            Ok(e) => e,
+            Err(err) => {
+                r.problems.push(format!("{name}: {err:#}"));
+                continue;
+            }
+        };
+        if e.is_dir() {
+            continue;
+        }
+        let want = e.size();
+        // The zip reader checks each file's CRC when it reaches the end.
+        match io::copy(&mut e, &mut io::sink()) {
+            Ok(n) if n == want => {}
+            Ok(_) => r.problems.push(format!("{name}: wrong size")),
+            Err(err) => r.problems.push(format!("{name}: {err}")),
+        }
+        if name.starts_with("files/") {
+            r.files += 1;
+        }
+    }
+    if r.problems.is_empty() && r.files != m.files {
+        r.problems.push(format!("expected {} files, found {}", m.files, r.files));
+    }
+    Ok(r)
+}
+
+// ---------------------------------------------------------------- compare
+
+/// One save file: where it is (`key` matches the same file in another backup), and its contents.
+pub struct FileSig {
+    pub key: String,
+    pub label: String,
+    pub size: u64,
+    pub hash: String,
+}
+
+fn sig_key(source: &str, path: &str) -> String {
+    format!("{}|{}", source.to_lowercase(), path.to_lowercase())
+}
+
+/// Every save file in a backup.
+pub fn backup_files(path: &Path) -> Result<Vec<FileSig>> {
+    let m = read_manifest(path)?;
+    let source = |root: usize| m.roots.get(root).map(|r| r.source.clone()).unwrap_or_default();
+    if is_snapshot(path) {
+        return Ok(m
+            .entries
+            .iter()
+            .map(|e| FileSig {
+                key: sig_key(&source(e.root), &e.path),
+                label: entry_label(&m, e.root, &e.path),
+                size: e.size,
+                hash: e.hash.clone(),
+            })
+            .collect());
+    }
+    let mut ar = ZipArchive::new(fs::File::open(path)?)?;
+    let mut v = Vec::new();
+    for i in 0..ar.len() {
+        let mut e = open_entry(&mut ar, i)?;
+        if e.is_dir() {
+            continue;
+        }
+        let Some(name) = e.enclosed_name() else { continue };
+        let parts: Vec<String> = name.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+        if parts.first().map(String::as_str) != Some("files") {
+            continue;
+        }
+        let (root, rest) = if m.format < 2 {
+            (0, &parts[1..])
+        } else {
+            match parts.get(1).and_then(|s| s.parse::<usize>().ok()) {
+                Some(n) => (n, &parts[2..]),
+                None => continue,
+            }
+        };
+        let rel = match m.roots.get(root).map(|r| r.kind) {
+            Some(Kind::File) => String::new(),
+            _ => rest.join("/"),
+        };
+        let (hash, size) = hash_reader(&mut e)?;
+        v.push(FileSig { key: sig_key(&source(root), &rel), label: entry_label(&m, root, &rel), size, hash });
+    }
+    Ok(v)
+}
+
+/// Every save file where the game keeps them now.
+pub fn current_files(src: &Sources) -> Result<Vec<FileSig>> {
+    let roots: Vec<RootEntry> =
+        src.items.iter().map(|s| RootEntry { source: paths::tokenize(&s.path), kind: Kind::Dir, base: None }).collect();
+    let m = Manifest {
+        tool: String::new(),
+        format: 3,
+        game: String::new(),
+        created: String::new(),
+        files: 0,
+        bytes: 0,
+        note: None,
+        roots,
+        registry: vec![],
+        clean: false,
+        fingerprint: None,
+        entries: vec![],
+        dirs: vec![],
+        reg_blobs: vec![],
+        new_bytes: 0,
+        source: None,
+        kind: None,
+    };
+    let mut v = Vec::new();
+    for (i, s) in src.items.iter().enumerate() {
+        let source = &m.roots[i].source;
+        let read = |p: &Path| -> Result<(String, u64)> {
+            let mut f = fs::File::open(p).with_context(|| format!("can't read {} (is the game holding it open?)", p.display()))?;
+            Ok(hash_reader(&mut f)?)
+        };
+        if s.path.is_file() {
+            let (hash, size) = read(&s.path)?;
+            v.push(FileSig { key: sig_key(source, ""), label: entry_label(&m, i, ""), size, hash });
+            continue;
+        }
+        for e in WalkDir::new(&s.path).min_depth(1).sort_by_file_name().into_iter().flatten() {
+            if !e.file_type().is_file() {
+                continue;
+            }
+            let rel = zip_name(e.path().strip_prefix(&s.path)?);
+            let (hash, size) = read(e.path())?;
+            v.push(FileSig { key: sig_key(source, &rel), label: entry_label(&m, i, &rel), size, hash });
+        }
+    }
+    Ok(v)
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Change {
+    Added,
+    Changed,
+    Removed,
+}
+
+pub struct Diff {
+    /// (what happened, file, size before, size after), sorted by file.
+    pub changes: Vec<(Change, String, u64, u64)>,
+    pub same: usize,
+}
+
+/// What changed from `old` to `new`.
+pub fn diff(old: &[FileSig], new: &[FileSig]) -> Diff {
+    use std::collections::HashMap;
+    let before: HashMap<&str, &FileSig> = old.iter().map(|f| (f.key.as_str(), f)).collect();
+    let after: HashMap<&str, &FileSig> = new.iter().map(|f| (f.key.as_str(), f)).collect();
+    let mut changes = Vec::new();
+    let mut same = 0;
+    for f in new {
+        match before.get(f.key.as_str()) {
+            None => changes.push((Change::Added, f.label.clone(), 0, f.size)),
+            Some(o) if o.hash != f.hash => changes.push((Change::Changed, f.label.clone(), o.size, f.size)),
+            Some(_) => same += 1,
+        }
+    }
+    for f in old {
+        if !after.contains_key(f.key.as_str()) {
+            changes.push((Change::Removed, f.label.clone(), f.size, 0));
+        }
+    }
+    changes.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    Diff { changes, same }
 }
 
 // ---------------------------------------------------------------- formatting

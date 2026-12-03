@@ -271,7 +271,94 @@ pub fn backup_one(cfg: &Config, ctx: &mut Ctx, name: &str, dest: Option<&Path>, 
             say!("  deleted {n} old backup(s), keeping the newest {}", cfg.keep);
         }
     }
+    if dest.is_none() {
+        second_copy(cfg, &game.name, &b.path);
+    }
     Ok(())
+}
+
+/// Copies a new backup to the second-copy folder. A missing drive only warns: the backup
+/// itself is already safe.
+fn second_copy(cfg: &Config, game: &str, backup: &Path) {
+    let Some(mirror) = cfg.mirror_root() else { return };
+    match vault::mirror_one(backup, &mirror, game) {
+        Ok(_) => {
+            say!("{}", crate::tr!("  second copy -> {}", "  النسخة الثانية -> {}", vault::mirror_path(&mirror, game, backup).display()));
+            if cfg.keep > 0 {
+                let _ = vault::prune_mirror(&mirror, game, cfg.keep);
+            }
+        }
+        Err(e) => say!("{}", crate::tr!("  second copy FAILED (the backup itself is fine): {e:#}", "  النسخة الثانية فشلت (الباكاب نفسه سليم): {e:#}")),
+    }
+}
+
+/// Sets (or clears, with an empty path) the second-copy folder.
+pub fn set_mirror(cfg: &mut Config, path: &str) -> Result<()> {
+    if path.trim().is_empty() {
+        cfg.mirror_dir = None;
+        cfg.save()?;
+        say!("{}", crate::tr!("Second copies are off.", "انطفت النسخة الثانية."));
+        return Ok(());
+    }
+    let p = paths::expand(path);
+    std::fs::create_dir_all(&p).with_context(|| format!("can't create {}", p.display()))?;
+    if std::fs::canonicalize(&p).ok() == std::fs::canonicalize(cfg.backup_root()).ok() {
+        bail!("the second copy must go to a different folder from the backups");
+    }
+    cfg.mirror_dir = Some(paths::tokenize(&p));
+    cfg.save()?;
+    say!("{}", crate::tr!("Every new backup also gets a copy in {}", "كل باكاب جديد تنحط منه نسخة هم بـ {}", p.display()));
+    Ok(())
+}
+
+/// Copies every backup that has no second copy yet (e.g. after plugging the drive back in).
+/// Returns how many were copied.
+pub fn mirror_all(cfg: &Config) -> Result<usize> {
+    let mirror = cfg.mirror_root().context("no second copy folder is set")?;
+    let root = cfg.backup_root();
+    let mut n = 0;
+    for g in &cfg.games {
+        let list = vault::list_backups(&root, &g.name);
+        // Oldest first, so pruning keeps the newest.
+        for b in list.iter().rev().filter(|b| b.manifest.note.as_deref() != Some(vault::SAFETY_NOTE)) {
+            if vault::mirror_one(&b.path, &mirror, &g.name)? {
+                n += 1;
+            }
+        }
+        if cfg.keep > 0 {
+            vault::prune_mirror(&mirror, &g.name, cfg.keep)?;
+        }
+    }
+    say!("{}", crate::tr!("Second copies: {n} copied to {}", "النسخ الثانية: انسخ {n} لـ {}", mirror.display()));
+    Ok(n)
+}
+
+/// Checks every backup of the given games. Returns (backups checked, broken ones).
+pub fn check_backups(cfg: &Config, games: &[String]) -> (usize, usize) {
+    let root = cfg.backup_root();
+    let (mut ok, mut bad) = (0, 0);
+    for g in games {
+        let mut seen = std::collections::HashSet::new();
+        for b in vault::list_backups(&root, g) {
+            let when = vault::fmt_created(&b.manifest.created);
+            match vault::check(&b.path, &mut seen) {
+                Ok(r) if r.problems.is_empty() => ok += 1,
+                Ok(r) => {
+                    bad += 1;
+                    say!("{}", crate::tr!("{g} {when}: BROKEN, {} problem(s):", "{g} {when}: خربان، {} مشكلة:", r.problems.len()));
+                    for p in r.problems.iter().take(10) {
+                        say!("     {p}");
+                    }
+                }
+                Err(e) => {
+                    bad += 1;
+                    say!("{}", crate::tr!("{g} {when}: BROKEN: {e:#}", "{g} {when}: خربان: {e:#}"));
+                }
+            }
+        }
+    }
+    say!("{}", crate::tr!("Check finished: {ok} fine, {bad} broken", "خلص الفحص: {ok} سليم، {bad} خربان"));
+    (ok, bad)
 }
 
 pub fn restore_one(cfg: &Config, ctx: &mut Ctx, zip: &Path, to: Option<&Path>, merge: bool) -> Result<()> {

@@ -5,12 +5,12 @@
 
 slint::include_modules!();
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use savevault::{config::Config, db, helper, i18n, paths, say, tr, vault, watch, Ctx};
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 use std::{
     cell::RefCell,
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     process::Command,
 };
@@ -40,6 +40,9 @@ struct State {
     infos: Vec<GameInfo>,
     marks: Vec<(String, PathBuf)>,
     running: HashSet<String>,
+    /// The backup being compared, and what the "Compare with" list offers (None = the saves now).
+    compare_base: Option<PathBuf>,
+    compare_choices: Vec<Option<PathBuf>>,
 }
 
 thread_local! {
@@ -166,8 +169,81 @@ fn covers_dir() -> PathBuf {
     Config::location().with_file_name("covers")
 }
 
-fn cover_file(id: u64) -> PathBuf {
-    covers_dir().join(format!("{id}.jpg"))
+/// A Steam picture: the wide header (list) or the tall library one (grid).
+type Pic = (u64, bool);
+
+fn pic_stem((id, tall): Pic) -> String {
+    if tall { format!("{id}p") } else { id.to_string() }
+}
+
+fn cover_file(pic: Pic) -> PathBuf {
+    covers_dir().join(format!("{}.jpg", pic_stem(pic)))
+}
+
+fn none_file(pic: Pic) -> PathBuf {
+    covers_dir().join(format!("{}.none", pic_stem(pic)))
+}
+
+thread_local! {
+    /// Decoded pictures, so redraws (search, sort, new backups) don't decode
+    /// every JPEG from disk again.
+    static COVERS: RefCell<HashMap<Pic, Image>> = RefCell::new(HashMap::new());
+}
+
+/// The game's picture, decoded once and then kept in memory.
+fn cover_image(pic: Pic) -> Option<Image> {
+    COVERS.with(|cache| {
+        if let Some(img) = cache.borrow().get(&pic) {
+            return Some(img.clone());
+        }
+        let file = cover_file(pic);
+        if !file.exists() {
+            return None;
+        }
+        let img = Image::load_from_path(&file).ok()?;
+        cache.borrow_mut().insert(pic, img.clone());
+        Some(img)
+    })
+}
+
+/// Downloads one Steam picture; false if Steam has none for this game.
+fn download_cover(pic: Pic) -> bool {
+    let (id, tall) = pic;
+    let out = cover_file(pic);
+    let part = out.with_extension(format!("{}.part", std::process::id()));
+    let file = if tall { "library_600x900.jpg" } else { "header.jpg" };
+    let status = Command::new("curl.exe")
+        .args(["-fsSL", "--connect-timeout", "5", "--max-time", "20", "-o"])
+        .arg(&part)
+        .arg(format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/{file}"))
+        .creation_flags_hidden()
+        .status();
+    let ok = status.as_ref().map(|s| s.success()).unwrap_or(false);
+    if ok && std::fs::rename(&part, &out).is_ok() {
+        return true;
+    }
+    let _ = std::fs::remove_file(&part);
+    // curl exits with 22 when Steam answers with an error page (no picture).
+    // Anything else (offline, timeout) is retried on the next start.
+    if status.ok().and_then(|s| s.code()) == Some(22) {
+        let _ = std::fs::write(none_file(pic), b"");
+    }
+    false
+}
+
+/// Pictures being downloaded right now, so a refresh doesn't fetch them twice.
+static IN_FLIGHT: std::sync::Mutex<Vec<Pic>> = std::sync::Mutex::new(Vec::new());
+
+/// Puts the selected game's picture in the details pane without reloading the
+/// whole game (which lists backups and resolves save folders).
+fn refresh_shown_cover(ui: &AppWindow) {
+    let idx = ui.get_game_index();
+    let shown = st(|s| s.infos.iter().find(|g| g.idx as i32 == idx).map(|g| (g.name.clone(), g.steam)));
+    if let Some((name, steam)) = shown {
+        let (cover, has, _, _) = cover_of(&name, steam);
+        ui.set_game_cover(cover);
+        ui.set_game_has_cover(has);
+    }
 }
 
 /// Picture, or a coloured tile with a letter.
@@ -177,7 +253,7 @@ fn cover_of(name: &str, steam: Option<u64>) -> (Image, bool, SharedString, Color
     let h = name.bytes().fold(7u32, |a, b| a.wrapping_mul(31).wrapping_add(b as u32));
     let (r, g, b) = TINTS[(h % 8) as usize];
     let initial: String = name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect()).unwrap_or_else(|| "?".into());
-    let img = steam.map(cover_file).filter(|p| p.exists()).and_then(|p| Image::load_from_path(&p).ok());
+    let img = steam.and_then(|id| cover_image((id, false)));
     let has = img.is_some();
     (img.unwrap_or_default(), has, initial.into(), Color::from_rgb_u8(r, g, b))
 }
@@ -185,15 +261,22 @@ fn cover_of(name: &str, steam: Option<u64>) -> (Image, bool, SharedString, Color
 /// Downloads missing Steam pictures in the background, then redraws.
 fn fetch_covers(ui: &AppWindow) {
     let ids: Vec<u64> = st(|s| s.infos.iter().filter_map(|g| g.steam).collect());
-    let missing: Vec<u64> = ids
+    let grid = ui.get_grid_view();
+    let missing: Vec<Pic> = ids
         .into_iter()
-        .filter(|id| {
-            let none = covers_dir().join(format!("{id}.none"));
-            let fresh_none = std::fs::metadata(&none)
+        .flat_map(|id| {
+            let mut v = vec![(id, false)];
+            if grid {
+                v.push((id, true));
+            }
+            v
+        })
+        .filter(|pic| {
+            let fresh_none = std::fs::metadata(none_file(*pic))
                 .and_then(|m| m.modified())
                 .map(|t| t.elapsed().map(|e| e.as_secs() < 7 * 86400).unwrap_or(true))
                 .unwrap_or(false);
-            !cover_file(*id).exists() && !fresh_none
+            !cover_file(*pic).exists() && !fresh_none
         })
         .collect();
     let all_ids: Vec<u64> = st(|s| s.infos.iter().filter_map(|g| g.steam).collect());
@@ -205,38 +288,45 @@ fn fetch_covers(ui: &AppWindow) {
             let _ = weak.upgrade_in_event_loop(|ui| show_games(&ui));
         });
     }
+    let missing: Vec<Pic> = match IN_FLIGHT.lock() {
+        Ok(mut busy) => {
+            let fresh: Vec<Pic> = missing.into_iter().filter(|id| !busy.contains(id)).collect();
+            busy.extend(&fresh);
+            fresh
+        }
+        Err(_) => missing,
+    };
     if missing.is_empty() {
         return;
     }
-    let weak = ui.as_weak();
-    std::thread::spawn(move || {
-        let _ = std::fs::create_dir_all(covers_dir());
-        let mut got = 0;
-        for id in missing {
-            let out = cover_file(id);
-            let part = out.with_extension("part");
-            let ok = Command::new("curl.exe")
-                .args(["-fsSL", "--max-time", "20", "-o"])
-                .arg(&part)
-                .arg(format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/header.jpg"))
-                .creation_flags_hidden()
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false);
-            if ok && std::fs::rename(&part, &out).is_ok() {
-                got += 1;
-            } else {
-                let _ = std::fs::remove_file(&part);
-                let _ = std::fs::write(covers_dir().join(format!("{id}.none")), b"");
+    // Several at once, and each picture shows up as soon as it arrives
+    // instead of after the whole list.
+    let _ = std::fs::create_dir_all(covers_dir());
+    let workers = missing.len().min(8);
+    let queue = std::sync::Arc::new(std::sync::Mutex::new(missing));
+    let redraw_queued = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    for _ in 0..workers {
+        let queue = queue.clone();
+        let redraw_queued = redraw_queued.clone();
+        let weak = ui.as_weak();
+        std::thread::spawn(move || loop {
+            let Some(id) = queue.lock().ok().and_then(|mut q| q.pop()) else {
+                break;
+            };
+            let got = download_cover(id);
+            if let Ok(mut busy) = IN_FLIGHT.lock() {
+                busy.retain(|other| *other != id);
             }
-        }
-        if got > 0 {
-            let _ = weak.upgrade_in_event_loop(|ui| {
-                show_games(&ui);
-                load_game(&ui, ui.get_game_index());
-            });
-        }
-    });
+            if got && !redraw_queued.swap(true, std::sync::atomic::Ordering::AcqRel) {
+                let redraw_queued = redraw_queued.clone();
+                let _ = weak.upgrade_in_event_loop(move |ui| {
+                    redraw_queued.store(false, std::sync::atomic::Ordering::Release);
+                    show_games(&ui);
+                    refresh_shown_cover(&ui);
+                });
+            }
+        });
+    }
 }
 
 /// No console window flashing for curl.
@@ -318,6 +408,12 @@ fn refresh(ui: &AppWindow) {
     );
     ui.set_watch_on(watch_on);
     ui.set_snapshots(snapshots);
+    let (grid, hotkey, mirror, locked) =
+        st(|s| (s.cfg.grid, s.cfg.hotkey, s.cfg.mirror_root().map(|p| p.display().to_string()).unwrap_or_default(), !s.cfg.mirror_key.is_empty()));
+    ui.set_grid_view(grid);
+    ui.set_hotkey_on(hotkey);
+    ui.set_mirror_dir(mirror.into());
+    ui.set_mirror_locked(locked);
     update_helper_status(ui);
     ui.set_warn_drive(warn);
     ui.set_first_run(first);
@@ -359,6 +455,7 @@ fn show_games(ui: &AppWindow) {
     let is_online = |g: &GameInfo| savevault::online::online_only(&g.name, g.steam).unwrap_or(false);
     let hidden = st(|s| s.infos.iter().filter(|g| is_online(g)).count());
     ui.set_online_games_hidden(hidden as i32);
+    let grid = ui.get_grid_view();
     let rows: Vec<GameRow> = st(|s| {
         let mut v: Vec<&GameInfo> = s
             .infos
@@ -375,6 +472,8 @@ fn show_games(ui: &AppWindow) {
         v.into_iter()
             .map(|g| {
                 let (cover, has_cover, initial, tint) = cover_of(&g.name, g.steam);
+                let poster = if grid { g.steam.and_then(|id| cover_image((id, true))) } else { None };
+                let has_poster = poster.is_some();
                 let mut sub = n_backups(g.count);
                 if let Some(t) = &g.last {
                     sub.push_str(&format!(" · {}", ago(t)));
@@ -392,6 +491,8 @@ fn show_games(ui: &AppWindow) {
                     tint,
                     running: s.running.contains(&g.name),
                     online: savevault::online::online_only(&g.name, g.steam).unwrap_or(false),
+                    poster: poster.unwrap_or_default(),
+                    has_poster,
                 }
             })
             .collect()
@@ -405,6 +506,7 @@ fn chip_of(note: &Option<String>) -> (String, i32) {
         None | Some("") => (String::new(), 0),
         Some("auto") => (tr!("Automatic", "تلقائي"), 1),
         Some("after-play") => (tr!("After playing", "بعد اللعب"), 2),
+        Some("quick") => (tr!("Quick key", "زر سريع"), 1),
         Some(n) if n == vault::SAFETY_NOTE => (tr!("Before restore", "قبل الريستور"), 3),
         Some(n) => (n.to_string(), 4),
     }
@@ -519,6 +621,120 @@ fn tick(ui: &AppWindow) {
         ui.set_game_running(running.unwrap_or(false));
     }
     update_helper_status(ui);
+}
+
+/// One backup in the "Compare with" list.
+fn backup_label(b: &vault::BackupInfo) -> String {
+    let (chip, _) = chip_of(&b.manifest.note);
+    let mut t = vault::fmt_created(&b.manifest.created);
+    if let Some(when) = parse_time(&b.manifest.created) {
+        t.push_str(&format!("  ({})", ago(&when)));
+    }
+    if !chip.is_empty() {
+        t.push_str(&format!(" · {chip}"));
+    }
+    t
+}
+
+/// Compares the chosen backup with choice `k` (0 = the saves now), older to newer.
+fn run_compare(ui: &AppWindow, k: i32) {
+    let Some(name) = selected_game(ui) else { return };
+    let Some((base, other)) = st(|s| Some((s.compare_base.clone()?, s.compare_choices.get(usize::try_from(k).ok()?)?.clone()))) else {
+        return;
+    };
+    ui.set_comparing(true);
+    ui.set_compare_rows(ModelRc::new(VecModel::<DiffRow>::default()));
+    let work = move || -> Result<(vault::Diff, String, String)> {
+        let cfg = Config::load()?;
+        let label = |m: &vault::Manifest| tr!("the backup from {}", "باكاب {}", vault::fmt_created(&m.created));
+        let base_m = vault::read_manifest(&base)?;
+        let base_files = vault::backup_files(&base)?;
+        let base_time = parse_time(&base_m.created);
+        let (other_files, other_time, other_label) = match &other {
+            None => {
+                let mut ctx = Ctx::default();
+                let game = cfg.find(&name).with_context(|| format!("no game called {name}"))?.clone();
+                let src = savevault::sources(&cfg, &mut ctx, &game)?;
+                (vault::current_files(&src)?, Some(chrono::Local::now()), tr!("the saves now", "السيفات اللي هسه"))
+            }
+            Some(p) => {
+                let m = vault::read_manifest(p)?;
+                (vault::backup_files(p)?, parse_time(&m.created), label(&m))
+            }
+        };
+        let base_label = label(&base_m);
+        Ok(if other_time >= base_time {
+            (vault::diff(&base_files, &other_files), base_label, other_label)
+        } else {
+            (vault::diff(&other_files, &base_files), other_label, base_label)
+        })
+    };
+    run_bg(
+        ui,
+        &tr!("comparing backups", "دا أقارن الباكابات"),
+        move || Ok(work()),
+        |ui, r| {
+            ui.set_comparing(false);
+            match r {
+                Ok((d, old, new)) => {
+                    let count = |c: vault::Change| d.changes.iter().filter(|x| x.0 == c).count();
+                    let (a, c, r) = (count(vault::Change::Added), count(vault::Change::Changed), count(vault::Change::Removed));
+                    let same = d.same;
+                    ui.set_compare_title(tr!("From {old} to {new}:", "من {old} إلى {new}:").into());
+                    ui.set_compare_summary(
+                        if d.changes.is_empty() {
+                            tr!("No differences: all {same} files are the same.", "ماكو فرق: كل الملفات ({same}) نفسها.")
+                        } else {
+                            tr!("{a} new, {c} changed, {r} deleted, {same} the same", "{a} جديد، {c} تغيّر، {r} انمسح، {same} نفسه")
+                        }
+                        .into(),
+                    );
+                    let rows: Vec<DiffRow> = d
+                        .changes
+                        .iter()
+                        .map(|(kind, name, before, after)| {
+                            let (kind, sizes) = match kind {
+                                vault::Change::Added => (0, vault::fmt_size(*after)),
+                                vault::Change::Changed => (1, format!("{} → {}", vault::fmt_size(*before), vault::fmt_size(*after))),
+                                vault::Change::Removed => (2, vault::fmt_size(*before)),
+                            };
+                            DiffRow { kind, name: name.clone().into(), sizes: sizes.into() }
+                        })
+                        .collect();
+                    ui.set_compare_rows(ModelRc::new(VecModel::from(rows)));
+                }
+                Err(e) => {
+                    ui.set_compare_title(tr!("Couldn't compare: {e:#}", "ما كدرت أقارن: {e:#}").into());
+                    ui.set_compare_summary("".into());
+                }
+            }
+        },
+    );
+}
+
+/// Pops up how a check went.
+fn show_check(ui: &AppWindow, ok: usize, bad: usize, detail: String) {
+    let (title, mut body) = if bad == 0 {
+        (
+            tr!("Backups are fine", "الباكابات سليمة"),
+            tr!("{ok} checked, every file reads back correctly. They can be restored.", "انفحص {ok}، كل الملفات تنقرا صح. تنفع تترجّع."),
+        )
+    } else {
+        (
+            tr!("Broken backups found", "اكو باكابات خربانة"),
+            tr!("{bad} broken, {ok} fine. Don't count on the broken ones: make a new backup.", "{bad} خربان، {ok} سليم. لا تعتمد على الخربانة: سوّي باكاب جديد."),
+        )
+    };
+    if !detail.is_empty() {
+        body.push_str("\n\n");
+        body.push_str(&detail);
+    }
+    append_log(ui, &format!("{title}: {}", body.lines().next().unwrap_or_default()));
+    rfd::MessageDialog::new()
+        .set_title(title)
+        .set_description(body)
+        .set_level(if bad == 0 { rfd::MessageLevel::Info } else { rfd::MessageLevel::Warning })
+        .show();
 }
 
 fn selected_game(ui: &AppWindow) -> Option<String> {
@@ -714,14 +930,16 @@ This can't be undone.", "تمسح باكاب {when}؟
         let Some(zip) = st(|s| s.backups.get(i as usize).cloned()) else { return };
         match vault::read_manifest(&zip) {
             Ok(m) => {
+                let (when, files) = (vault::fmt_created(&m.created), n_files(m.files));
+                let note = m.note.map(|n| format!(" ({n})")).unwrap_or_default();
                 ui.set_restore_text(
                     format!(
-                        "{}\nBackup from {}, {} files{}.\n\nThe saves go back where the game reads them. \
-                         Your current saves are backed up first, so nothing is lost.\n\nClose the game before restoring.",
+                        "{}\n{}",
                         m.game,
-                        vault::fmt_created(&m.created),
-                        m.files,
-                        m.note.map(|n| format!(" ({n})")).unwrap_or_default()
+                        tr!(
+                            "Backup from {when}, {files}{note}.\n\nThe saves go back where the game reads them. Your current saves are backed up first, so nothing is lost.\n\nClose the game before restoring.",
+                            "باكاب {when}، {files}{note}.\n\nالسيفات ترجع لمكانها اللي تقرا منه اللعبة. السيفات اللي هسه ينسوالها باكاب أول، فما يضيع شي.\n\nسد اللعبة قبل الريستور."
+                        )
                     )
                     .into(),
                 );
@@ -1127,6 +1345,142 @@ This can't be undone.", "تمسح باكاب {when}؟
             },
             |ui, ()| refresh(ui),
         );
+    });
+
+    let w = ui.as_weak();
+    ui.on_ask_compare(move |i| {
+        let ui = w.unwrap();
+        let Some(base) = st(|s| s.backups.get(i as usize).cloned()) else { return };
+        let Some(name) = selected_game(&ui) else { return };
+        let root = st(|s| s.cfg.backup_root());
+        let mut labels = vec![SharedString::from(tr!("The saves on this PC now", "السيفات اللي بالحاسبة هسه"))];
+        let mut choices = vec![None];
+        for b in vault::list_backups(&root, &name).iter().filter(|b| b.path != base) {
+            labels.push(backup_label(b).into());
+            choices.push(Some(b.path.clone()));
+        }
+        st(|s| {
+            s.compare_base = Some(base);
+            s.compare_choices = choices;
+        });
+        ui.set_compare_choices(ModelRc::new(VecModel::from(labels)));
+        ui.set_compare_choice(0);
+        ui.set_compare_title("".into());
+        ui.set_compare_summary("".into());
+        ui.set_dialog("compare".into());
+        run_compare(&ui, 0);
+    });
+
+    let w = ui.as_weak();
+    ui.on_compare_with(move |k| run_compare(&w.unwrap(), k));
+
+    let w = ui.as_weak();
+    ui.on_check_backup(move |i| {
+        let ui = w.unwrap();
+        let Some(path) = st(|s| s.backups.get(i as usize).cloned()) else { return };
+        run_bg(
+            &ui,
+            &tr!("checking the backup", "دا أفحص الباكاب"),
+            move || Ok(vault::check(&path, &mut HashSet::new())),
+            |ui, r| match r {
+                Ok(r) if r.problems.is_empty() => show_check(ui, 1, 0, String::new()),
+                Ok(r) => show_check(ui, 0, 1, r.problems.iter().take(15).cloned().collect::<Vec<_>>().join("\n")),
+                Err(e) => show_check(ui, 0, 1, format!("{e:#}")),
+            },
+        );
+    });
+
+    let w = ui.as_weak();
+    ui.on_check_game(move || {
+        let ui = w.unwrap();
+        let Some(name) = selected_game(&ui) else { return };
+        run_bg(
+            &ui,
+            &tr!("checking the backups of {name}", "دا أفحص باكابات {name}"),
+            move || Ok(savevault::check_backups(&Config::load()?, &[name])),
+            |ui, (ok, bad)| show_check(ui, ok, bad, if bad > 0 { tr!("The log below lists what's wrong.", "السجل تحت بيه شنو الخربان.") } else { String::new() }),
+        );
+    });
+
+    let w = ui.as_weak();
+    ui.on_check_everything(move || {
+        let ui = w.unwrap();
+        run_bg(
+            &ui,
+            &tr!("checking every backup", "دا أفحص كل الباكابات"),
+            || {
+                let cfg = Config::load()?;
+                let names: Vec<String> = cfg.games.iter().map(|g| g.name.clone()).collect();
+                Ok(savevault::check_backups(&cfg, &names))
+            },
+            |ui, (ok, bad)| show_check(ui, ok, bad, if bad > 0 { tr!("The log below lists what's wrong.", "السجل تحت بيه شنو الخربان.") } else { String::new() }),
+        );
+    });
+
+    let w = ui.as_weak();
+    ui.on_choose_mirror(move || {
+        let ui = w.unwrap();
+        let Some(p) = pick_folder(&tr!("Where should the second copies go? (USB, OneDrive, Google Drive...)", "وين تنحط النسخ الثانية؟ (فلاشة، OneDrive، Google Drive...)")) else { return };
+        if let Err(e) = st(|s| savevault::set_mirror(&mut s.cfg, &p.display().to_string())) {
+            err(&ui, e);
+            return;
+        }
+        refresh(&ui);
+        // Copy what's already there, so the second copy is complete from the start.
+        run_bg(&ui, &tr!("making second copies", "دا أسوي النسخ الثانية"), || savevault::mirror_all(&Config::load()?), |ui, _| refresh(ui));
+    });
+
+    let w = ui.as_weak();
+    ui.on_mirror_off(move || {
+        let ui = w.unwrap();
+        if let Err(e) = st(|s| savevault::set_mirror(&mut s.cfg, "")) {
+            err(&ui, e);
+        }
+        refresh(&ui);
+    });
+
+    let w = ui.as_weak();
+    ui.on_mirror_all(move || {
+        let ui = w.unwrap();
+        run_bg(&ui, &tr!("making second copies", "دا أسوي النسخ الثانية"), || savevault::mirror_all(&Config::load()?), |ui, _| refresh(ui));
+    });
+
+    let w = ui.as_weak();
+    ui.on_set_password(move |pw| {
+        let ui = w.unwrap();
+        let r = st(|s| {
+            s.cfg.set_password(&pw)?;
+            s.cfg.save()
+        });
+        match r {
+            Ok(()) if pw.is_empty() => append_log(&ui, &tr!("Password removed: new second copies are not locked.", "انشالت كلمة السر: النسخ الثانية الجديدة مو مقفولة.")),
+            Ok(()) => append_log(&ui, &tr!("Password saved: new second copies are locked. Write it down somewhere safe.", "انحفظت كلمة السر: النسخ الثانية الجديدة مقفولة. اكتبها بمكان أمين.")),
+            Err(e) => err(&ui, e),
+        }
+        refresh(&ui);
+    });
+
+    let w = ui.as_weak();
+    ui.on_set_hotkey(move |on| {
+        let ui = w.unwrap();
+        if let Err(e) = st(|s| helper::set_hotkey(&mut s.cfg, on)) {
+            err(&ui, e);
+        }
+        refresh(&ui);
+    });
+
+    let w = ui.as_weak();
+    ui.on_set_grid(move |on| {
+        let ui = w.unwrap();
+        let r = st(|s| {
+            s.cfg.grid = on;
+            s.cfg.save()
+        });
+        if let Err(e) = r {
+            err(&ui, e);
+        }
+        show_games(&ui);
+        fetch_covers(&ui);
     });
 
     if st(|s| s.cfg.backup_dir.is_none()) {

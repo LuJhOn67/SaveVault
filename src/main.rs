@@ -112,9 +112,34 @@ enum Cmd {
     /// Tell SaveVault which program is the game (only needed for games added by folder), so it knows when it runs
     SetExe { name: String, exe: String },
     /// Plain zip backups (true) or snapshots that only store changed files (false, default)
-    SetPlain { on: bool },
+    SetPlain {
+        #[arg(action = clap::ArgAction::Set)]
+        on: bool,
+    },
     /// Which of your games are running now
     Running,
+    /// Read every backup and make sure it can be restored (one game, or --all)
+    Check {
+        name: Option<String>,
+        #[arg(long)]
+        all: bool,
+    },
+    /// What changed between two backups of a game (1 = newest). Without B: compared with the saves now
+    Compare { name: String, a: usize, b: Option<usize> },
+    /// A second folder (USB, OneDrive...) that gets a .zip copy of every new backup. "off" turns it off
+    Mirror {
+        path: String,
+        /// Lock the copies with this password (AES-256; 7-Zip opens them). "" removes it
+        #[arg(long)]
+        password: Option<String>,
+    },
+    /// Copy every backup that has no second copy yet
+    MirrorAll,
+    /// Ctrl+Shift+F5 backs up the game you're playing (on/off)
+    Hotkey {
+        #[arg(action = clap::ArgAction::Set)]
+        on: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -269,6 +294,60 @@ fn run(cmd: Cmd) -> Result<()> {
             }
             restore_one(&cfg, &mut ctx, &zip, to.as_deref(), merge)?;
         }
+        Cmd::Check { name, all } => {
+            let names: Vec<String> = if all {
+                cfg.games.iter().map(|g| g.name.clone()).collect()
+            } else {
+                let n = name.context("give a game name, or --all")?;
+                vec![cfg.find(&n).with_context(|| format!("no game called {n}"))?.name.clone()]
+            };
+            let (_, bad) = check_backups(&cfg, &names);
+            if bad > 0 {
+                bail!("{bad} broken backup(s)");
+            }
+        }
+        Cmd::Compare { name, a, b } => {
+            let game = cfg.find(&name).with_context(|| format!("no game called {name}"))?.clone();
+            let list = vault::list_backups(&cfg.backup_root(), &game.name);
+            let pick = |n: usize| list.get(n.max(1) - 1).with_context(|| format!("{} has {} backup(s), there is no #{n}", game.name, list.len()));
+            let first = pick(a)?;
+            let (old, new) = match b {
+                Some(b) => {
+                    let second = pick(b)?;
+                    // list is newest first: the higher number is older
+                    let (o, n) = if b > a { (second, first) } else { (first, second) };
+                    println!("From {} to {}:", vault::fmt_created(&o.manifest.created), vault::fmt_created(&n.manifest.created));
+                    (vault::backup_files(&o.path)?, vault::backup_files(&n.path)?)
+                }
+                None => {
+                    println!("From {} to the saves now:", vault::fmt_created(&first.manifest.created));
+                    let src = sources(&cfg, &mut ctx, &game)?;
+                    (vault::backup_files(&first.path)?, vault::current_files(&src)?)
+                }
+            };
+            let d = vault::diff(&old, &new);
+            for (kind, file, before, after) in &d.changes {
+                let k = match kind {
+                    vault::Change::Added => "new    ",
+                    vault::Change::Changed => "changed",
+                    vault::Change::Removed => "deleted",
+                };
+                println!("  {k}  {file}  ({} -> {})", vault::fmt_size(*before), vault::fmt_size(*after));
+            }
+            println!("{} changed, {} the same", d.changes.len(), d.same);
+        }
+        Cmd::Mirror { path, password } => {
+            if let Some(pw) = password {
+                cfg.set_password(&pw)?;
+                cfg.save()?;
+                println!("{}", if pw.is_empty() { "Password removed." } else { "Password set: new copies are locked." });
+            }
+            set_mirror(&mut cfg, if path.eq_ignore_ascii_case("off") { "" } else { &path })?;
+        }
+        Cmd::MirrorAll => {
+            mirror_all(&cfg)?;
+        }
+        Cmd::Hotkey { on } => helper::set_hotkey(&mut cfg, on)?,
         Cmd::Scan => {
             for (i, c) in scan::scan().iter().enumerate() {
                 println!(

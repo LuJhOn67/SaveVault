@@ -23,7 +23,7 @@
     "args": [
       "-NoProfile",
       "-Command",
-      "cargo build --release; if ($?) { if (Get-Process SaveVault -ErrorAction SilentlyContinue) { Rename-Item SaveVault.exe SaveVault-old.exe -Force }; Copy-Item target\release\savevault-gui.exe SaveVault.exe -Force; Copy-Item target\release\savevault.exe savevault-cli.exe -Force; 'Installed.' }"
+      "cargo build --release; if ($?) { if (Get-Process SaveVault -ErrorAction SilentlyContinue) { Rename-Item SaveVault.exe SaveVault-old.exe -Force }; Copy-Item target/release/savevault-gui.exe SaveVault.exe -Force; Copy-Item target/release/savevault.exe savevault-cli.exe -Force; 'Installed.' }"
     ],
     "cwd": "$ZED_WORKTREE_ROOT"
   }

@@ -1,5 +1,25 @@
 # SaveVault changelog
 
+## 2026-12-03: second update
+
+### بالعربي
+- **نسخة ثانية تلقائية:** الإعدادات ← النسخة الثانية. تختار فلاشة أو مجلد OneDrive أو Google Drive، وكل باكاب جديد ينسخ هناك هم كملف zip عادي. إذا خرب هارد الباكابات تبقى سيفاتك. إذا الفلاشة مو مشبوكة الباكاب يكمل عادي، وزر "انسخ كل الباكابات هسه" يكمّل الناقص.
+- **قفل بكلمة سر:** النسخ الثانية تنقفل بتشفير AES-256، و 7-Zip و WinRAR يفتحوها بنفس كلمة السر. كلمة السر تنحفظ مشفّرة بحساب الويندوز مالتك. اكتبها بمكان، لأن بدونها النسخ ما تنفتح.
+- **فحص الباكاب:** زر "افحص" يقرا كل ملف بالباكاب ويقارنه بالبصمة اللي انحفظت وياه، حتى تعرف إذا باكاب خربان قبل ما تحتاجه. اكو هم "افحص الكل" للعبة، و"افحص كل الألعاب" بالإعدادات.
+- **مقارنة:** زر "قارن..." يطلّع الملفات اللي انضافت أو تغيّرت أو انمسحت، بين الباكاب والسيفات اللي هسه بالحاسبة أو أي باكاب ثاني.
+- **زر سريع:** Ctrl+Shift+F5 يسوي باكاب للعبة اللي تلعبها وانت داخلها، ويطلع صوت خفيف وإشعار. تشغّله من الإعدادات.
+- **عرض الشبكة:** زر "شبكة" فوق ألعابي يعرض الألعاب بصور ستيم الطولية.
+- نافذة الريستور صارت بالعربي هم.
+
+### English
+- **Automatic second copy:** Settings → Second copy. Pick a USB drive or a OneDrive / Google Drive folder and every new backup is also copied there as a normal zip, so the saves survive if the backups drive dies. If the drive is unplugged the backup still works, and "Copy all backups now" catches up.
+- **Password lock:** second copies can be locked with AES-256; 7-Zip and WinRAR open them with the same password. The password is stored protected by your Windows account. Write it down: without it the copies can't be opened.
+- **Check backups:** "Check" reads every file in a backup and compares it with the hash saved at backup time, so a broken backup shows up before you need it. "Check all" does a whole game, Settings → "Check all games" does everything.
+- **Compare:** "Compare..." lists the files that are new, changed or deleted between a backup and the saves on the PC now, or any other backup.
+- **Quick backup key:** Ctrl+Shift+F5 backs up the game you're playing from inside the game, with a short sound and a notification. Turn it on in Settings.
+- **Grid view:** the "Grid" button above My games shows the games as tall Steam library pictures.
+- The restore window is translated to Arabic too.
+
 ## 2026-12-03
 
 ### بالعربي

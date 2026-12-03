@@ -42,6 +42,19 @@ pub struct Config {
     /// Extra folders where games are installed (Steam/Epic/GOG are found automatically).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub roots: Vec<String>,
+    /// A second folder (USB drive, OneDrive, Google Drive...) that gets a full .zip copy of
+    /// every new backup, so the saves survive if the backups drive dies.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mirror_dir: Option<String>,
+    /// Password that locks the second copies, protected with this Windows account (DPAPI), hex.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub mirror_key: String,
+    /// Ctrl+Shift+F5 backs up the game you're playing (the helper next to the clock listens).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hotkey: bool,
+    /// The window shows games as a grid of tall pictures instead of a list.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grid: bool,
     #[serde(default)]
     pub games: Vec<Game>,
     #[serde(skip)]
@@ -75,7 +88,34 @@ impl Config {
             Config::default()
         };
         cfg.file = file;
+        crate::vault::set_password(cfg.password());
         Ok(cfg)
+    }
+
+    pub fn mirror_root(&self) -> Option<PathBuf> {
+        self.mirror_dir.as_deref().filter(|d| !d.trim().is_empty()).map(paths::expand)
+    }
+
+    /// The second-copy password, if one is set.
+    pub fn password(&self) -> Option<String> {
+        if self.mirror_key.is_empty() {
+            return None;
+        }
+        let bytes: Vec<u8> = (0..self.mirror_key.len() / 2)
+            .filter_map(|i| u8::from_str_radix(self.mirror_key.get(i * 2..i * 2 + 2)?, 16).ok())
+            .collect();
+        dpapi(&bytes, false).and_then(|b| String::from_utf8(b).ok())
+    }
+
+    pub fn set_password(&mut self, pw: &str) -> Result<()> {
+        if pw.is_empty() {
+            self.mirror_key.clear();
+        } else {
+            let locked = dpapi(pw.as_bytes(), true).context("Windows couldn't protect the password")?;
+            self.mirror_key = locked.iter().map(|b| format!("{b:02x}")).collect();
+        }
+        crate::vault::set_password(self.password());
+        Ok(())
     }
 
     pub fn save(&self) -> Result<()> {
@@ -107,4 +147,28 @@ impl Config {
     pub fn find(&self, name: &str) -> Option<&Game> {
         self.index_of(name).map(|i| &self.games[i])
     }
+}
+
+/// Windows DPAPI: only this Windows account can unlock what it locked.
+#[cfg(windows)]
+fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB},
+    };
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as *mut u8 };
+    let mut out = CRYPT_INTEGER_BLOB { cbData: 0, pbData: std::ptr::null_mut() };
+    let ok = unsafe {
+        if protect {
+            CryptProtectData(&input, std::ptr::null(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        } else {
+            CryptUnprotectData(&input, std::ptr::null_mut(), std::ptr::null(), std::ptr::null(), std::ptr::null(), CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        }
+    };
+    if ok == 0 || out.pbData.is_null() {
+        return None;
+    }
+    let v = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec() };
+    unsafe { LocalFree(out.pbData as _) };
+    Some(v)
 }

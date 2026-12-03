@@ -147,7 +147,7 @@ pub fn watch_loop(paused: &dyn Fn() -> bool, on_event: &dyn Fn(Event)) -> Result
             scanned = Instant::now();
         }
         if !cfg.watch {
-            continue; // turned off; the helper will be told to quit
+            continue; // turned off (the helper may still be running for the hotkey)
         }
         let now = running_games(&marks);
         for g in now.difference(&was) {

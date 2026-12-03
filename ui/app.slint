@@ -1,4 +1,4 @@
-import { Button, LineEdit, ListView, CheckBox, SpinBox, TextEdit, Palette, ComboBox } from "std-widgets.slint";
+import { Button, LineEdit, ListView, CheckBox, SpinBox, TextEdit, Palette, ComboBox, ScrollView } from "std-widgets.slint";
 
 // Language: every text is written twice, English and Arabic.
 export global L {
@@ -32,6 +32,15 @@ export struct GameRow {
     tint: color,
     running: bool,
     online: bool,
+    poster: image,
+    has-poster: bool,
+}
+
+// One file in a comparison. kind: 0 new, 1 changed, 2 deleted
+export struct DiffRow {
+    kind: int,
+    name: string,
+    sizes: string,
 }
 
 export struct BackupRow {
@@ -87,6 +96,57 @@ component Cover inherits Rectangle {
         width: parent.width;
         height: parent.height;
         image-fit: cover;
+    }
+}
+
+// A tall Steam picture for the grid; falls back to the wide one, then to a letter.
+component Poster inherits Rectangle {
+    in property <image> poster;
+    in property <bool> has-poster;
+    in property <image> img;
+    in property <bool> has-img;
+    in property <string> initial;
+    in property <color> tint;
+    border-radius: 8px;
+    clip: true;
+    background: root.has-poster ? #00000020 : root.tint.darker(0.3);
+    if root.has-poster: Image {
+        source: root.poster;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+    if !root.has-poster && root.has-img: Image {
+        source: root.img;
+        width: parent.width;
+        height: parent.height;
+        image-fit: contain;
+    }
+    if !root.has-poster && !root.has-img: Text {
+        text: root.initial;
+        color: white;
+        font-size: root.width * 0.4;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// New / changed / deleted, in a comparison.
+component DiffTag inherits Rectangle {
+    in property <int> kind;
+    property <color> c: root.kind == 0 ? #22a55a : root.kind == 1 ? #f59e0b : #ef4444;
+    border-radius: 9px;
+    background: root.c.transparentize(0.8);
+    border-width: 1px;
+    border-color: root.c.transparentize(0.4);
+    height: 20px;
+    width: 76px;
+    Text {
+        text: root.kind == 0 ? L.t("New", "جديد") : root.kind == 1 ? L.t("Changed", "تغيّر") : L.t("Deleted", "انمسح");
+        color: root.c;
+        font-size: 11px;
+        font-weight: 600;
     }
 }
 
@@ -214,6 +274,16 @@ export component AppWindow inherits Window {
     in property <bool> first-run;
     in property <string> restore-all-text;
     in property <string> restore-all-running;
+    in-out property <bool> grid-view;
+    in-out property <bool> hotkey-on;
+    in property <string> mirror-dir;
+    in property <bool> mirror-locked;
+    in property <string> compare-title;
+    in property <[string]> compare-choices;
+    in-out property <int> compare-choice;
+    in property <[DiffRow]> compare-rows;
+    in property <string> compare-summary;
+    in property <bool> comparing;
 
     callback select-game(int);
     callback filter-games(string, int);
@@ -249,6 +319,17 @@ export component AppWindow inherits Window {
     callback keep-location();
     callback ask-restore-all();
     callback do-restore-all();
+    callback set-grid(bool);
+    callback set-hotkey(bool);
+    callback choose-mirror();
+    callback mirror-off();
+    callback set-password(string);
+    callback mirror-all();
+    callback check-backup(int);
+    callback check-game();
+    callback check-everything();
+    callback ask-compare(int);
+    callback compare-with(int);
 
     VerticalLayout {
         padding: 14px;
@@ -395,6 +476,13 @@ export component AppWindow inherits Window {
                         vertical-alignment: center;
                         horizontal-stretch: 1;
                     }
+                    Button {
+                        text: root.grid-view ? L.t("List", "قائمة") : L.t("Grid", "شبكة");
+                        clicked => {
+                            root.grid-view = !root.grid-view;
+                            root.set-grid(root.grid-view);
+                        }
+                    }
                     ComboBox {
                         width: 150px;
                         model: [L.t("Name", "بالاسم"), L.t("Last backup", "آخر باكاب"), L.t("Most space", "أكثر مساحة"), L.t("Running first", "الشغّالة أول")];
@@ -407,7 +495,66 @@ export component AppWindow inherits Window {
                     text <=> root.game-query;
                     edited(t) => { root.filter-games(t, root.game-sort); }
                 }
-                ListView {
+                if root.grid-view: grid := ScrollView {
+                    vertical-stretch: 1;
+                    property <length> gap: 8px;
+                    // leave room for the scroll bar
+                    property <length> avail: self.width - 16px;
+                    property <int> cols: max(1, floor((self.avail + self.gap) / 118px));
+                    property <length> cell-w: (self.avail - (self.cols - 1) * self.gap) / self.cols;
+                    property <length> cell-h: (self.cell-w - 6px) * 1.5 + 30px;
+                    content-width: self.avail;
+                    content-height: ceil(root.games.length / self.cols) * (self.cell-h + self.gap);
+                    for g[i] in root.games: Rectangle {
+                        property <int> c: mod(i, grid.cols);
+                        x: L.ar ? grid.avail - (self.c + 1) * grid.cell-w - self.c * grid.gap : self.c * (grid.cell-w + grid.gap);
+                        y: floor(i / grid.cols) * (grid.cell-h + grid.gap);
+                        width: grid.cell-w;
+                        height: grid.cell-h;
+                        border-radius: 10px;
+                        background: g.idx == root.game-index ? Palette.accent-background.transparentize(0.6) : (tta.has-hover ? Palette.alternate-background : transparent);
+                        tta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.game-index = g.idx;
+                                root.select-game(g.idx);
+                            }
+                        }
+                        Poster {
+                            x: 3px;
+                            y: 3px;
+                            width: parent.width - 6px;
+                            height: (parent.width - 6px) * 1.5;
+                            poster: g.poster;
+                            has-poster: g.has-poster;
+                            img: g.cover;
+                            has-img: g.has-cover;
+                            initial: g.initial;
+                            tint: g.tint;
+                        }
+                        if g.online: OnlineTag {
+                            x: 8px;
+                            y: 8px;
+                        }
+                        if g.running: Dot {
+                            x: parent.width - 18px;
+                            y: 10px;
+                        }
+                        Text {
+                            x: 4px;
+                            y: parent.height - 24px;
+                            width: parent.width - 8px;
+                            height: 20px;
+                            text: g.name;
+                            font-size: 11px;
+                            font-weight: 600;
+                            overflow: elide;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+                if !root.grid-view: ListView {
                     vertical-stretch: 1;
                     for g in root.games: Rectangle {
                         height: 66px;
@@ -606,10 +753,29 @@ export component AppWindow inherits Window {
                         clicked => { root.ask-restore(root.backup-index); }
                     }
                     Button {
+                        text: L.t("Compare...", "قارن...");
+                        enabled: !root.busy && root.backup-index >= 0;
+                        clicked => { root.ask-compare(root.backup-index); }
+                    }
+                    Button {
+                        text: L.t("Check", "افحص");
+                        enabled: !root.busy && root.backup-index >= 0;
+                        clicked => { root.check-backup(root.backup-index); }
+                    }
+                    Button {
                         text: L.t("Extract to folder...", "طلّعه بمجلد...");
                         enabled: !root.busy && root.backup-index >= 0;
                         clicked => { root.extract(root.backup-index); }
                     }
+                    Button {
+                        text: L.t("Delete", "امسح");
+                        enabled: !root.busy && root.backup-index >= 0;
+                        clicked => { root.delete-backup(root.backup-index); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
                     Button {
                         text: L.t("Export newest...", "صدّر الأحدث...");
                         enabled: !root.busy && root.backups.length > 0;
@@ -621,9 +787,9 @@ export component AppWindow inherits Window {
                         clicked => { root.export(true); }
                     }
                     Button {
-                        text: L.t("Delete", "امسح");
-                        enabled: !root.busy && root.backup-index >= 0;
-                        clicked => { root.delete-backup(root.backup-index); }
+                        text: L.t("Check all", "افحص الكل");
+                        enabled: !root.busy && root.backups.length > 0;
+                        clicked => { root.check-game(); }
                     }
                     Rectangle { horizontal-stretch: 1; }
                     Button {
@@ -941,86 +1107,277 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         title: L.t("Settings", "الإعدادات");
+        panel-width: 920px;
         panel-height: 600px;
-        Heading { text: L.t("Language", "اللغة"); }
+        HorizontalLayout {
+            spacing: 24px;
+            vertical-stretch: 1;
+            VerticalLayout {
+                spacing: 10px;
+                width: 50%;
+                Heading { text: L.t("Language", "اللغة"); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: L.ar ? end : start;
+                    Button {
+                        text: "English";
+                        primary: !L.ar;
+                        clicked => { root.set-lang("en"); }
+                    }
+                    Button {
+                        text: "العربي";
+                        primary: L.ar;
+                        clicked => { root.set-lang("ar"); }
+                    }
+                }
+                Heading { text: L.t("Backups folder", "مجلد الباكابات"); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Muted {
+                        text: root.backup-root;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Button {
+                        text: L.t("Change...", "غيّر...");
+                        clicked => { root.change-backup-dir(); }
+                    }
+                }
+                Heading { text: L.t("Second copy", "النسخة الثانية"); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Muted {
+                        text: root.mirror-dir == "" ? L.t("Off: backups are only in one place.", "مطفية: الباكابات بمكان واحد بس.")
+                            : root.mirror-dir + (root.mirror-locked ? L.t("  (locked)", "  (مقفولة)") : "");
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    Button {
+                        text: L.t("Set up...", "ضبّطها...");
+                        clicked => { root.dialog = "mirror"; }
+                    }
+                }
+                Heading { text: L.t("Backup style", "نوع الباكاب"); }
+                CheckBox {
+                    text: L.t("Only store files that changed (smaller, faster backups)", "خزّن بس الملفات اللي تغيرت (باكاب أصغر وأسرع)");
+                    checked <=> root.snapshots;
+                    toggled => { root.set-snapshots(self.checked); }
+                }
+                Muted {
+                    text: L.t("Export always makes a normal .zip that opens anywhere. Old backups keep working either way.",
+                              "التصدير دايماً يطلّع ملف zip عادي ينفتح بأي مكان. الباكابات القديمة تبقى تشتغل بالحالتين.");
+                    wrap: word-wrap;
+                }
+                Heading { text: L.t("Backups to keep per game (0 = keep all)", "كم باكاب تخلي لكل لعبة (0 = خلي الكل)"); }
+                HorizontalLayout {
+                    SpinBox {
+                        width: 140px;
+                        minimum: 0;
+                        maximum: 1000;
+                        value: root.keep;
+                        edited(v) => { root.set-keep(v); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+            VerticalLayout {
+                spacing: 10px;
+                Heading { text: L.t("Quick backup key", "زر الباكاب السريع"); }
+                CheckBox {
+                    text: L.t("Ctrl+Shift+F5 backs up the game I'm playing", "Ctrl+Shift+F5 يسوي باكاب للعبة اللي ألعبها");
+                    checked <=> root.hotkey-on;
+                    toggled => { root.set-hotkey(self.checked); }
+                }
+                Muted {
+                    text: L.t("Works inside the game. You hear a short sound when it's saved. Good for games without autosave.",
+                              "يشتغل وانت داخل اللعبة. تسمع صوت خفيف لمن ينحفظ. يفيد بالألعاب اللي ما بيها حفظ تلقائي.");
+                    wrap: word-wrap;
+                }
+                Heading { text: L.t("Check backups", "فحص الباكابات"); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Muted {
+                        text: L.t("Reads every backup and makes sure it can be restored.", "يقرا كل باكاب ويتأكد إنه ينفع يترجّع.");
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: L.t("Check all games", "افحص كل الألعاب");
+                        enabled: !root.busy;
+                        clicked => { root.check-everything(); }
+                    }
+                }
+                Heading { text: L.t("Extra folders where you install games", "مجلدات ثانية تنصّب بيها ألعاب"); }
+                Muted {
+                    text: L.t("Steam, Epic and GOG are found on their own. ", "Steam و Epic و GOG يلكاها وحده. ") + root.roots-text;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    Button {
+                        text: L.t("Add folder...", "ضيف مجلد...");
+                        clicked => { root.add-root(); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Heading { text: L.t("Game database", "قاعدة بيانات الألعاب"); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Muted {
+                        text: root.db-info;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        wrap: word-wrap;
+                    }
+                    Button {
+                        text: L.t("Update", "حدّث");
+                        enabled: !root.busy;
+                        clicked => { root.update-db(); }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+            }
+        }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Close", "سد");
+                clicked => { root.dialog = ""; }
+            }
+        }
+    }
+
+    if root.dialog == "mirror": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Second copy of every backup", "نسخة ثانية من كل باكاب");
+        panel-height: 520px;
+        Muted {
+            text: L.t("Every new backup is also copied here as a normal .zip. Pick a USB drive, or a OneDrive or Google Drive folder, so your saves survive if the backups drive dies.",
+                      "كل باكاب جديد ينسخ هنا هم كملف zip عادي. اختار فلاشة، أو مجلد OneDrive أو Google Drive، حتى إذا خرب هارد الباكابات تبقى سيفاتك.");
+            wrap: word-wrap;
+        }
+        T {
+            text: L.t("Now: ", "هسه: ") + (root.mirror-dir == "" ? L.t("off", "مطفية") : root.mirror-dir);
+            overflow: elide;
+        }
         HorizontalLayout {
             spacing: 8px;
             alignment: L.ar ? end : start;
             Button {
-                text: "English";
-                primary: !L.ar;
-                clicked => { root.set-lang("en"); }
-            }
-            Button {
-                text: "العربي";
-                primary: L.ar;
-                clicked => { root.set-lang("ar"); }
-            }
-        }
-        Heading { text: L.t("Backups folder", "مجلد الباكابات"); }
-        HorizontalLayout {
-            spacing: 8px;
-            Muted {
-                text: root.backup-root;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                overflow: elide;
-            }
-            Button {
-                text: L.t("Change...", "غيّر...");
-                clicked => { root.change-backup-dir(); }
-            }
-        }
-        Heading { text: L.t("Backup style", "نوع الباكاب"); }
-        CheckBox {
-            text: L.t("Only store files that changed (smaller, faster backups)", "خزّن بس الملفات اللي تغيرت (باكاب أصغر وأسرع)");
-            checked <=> root.snapshots;
-            toggled => { root.set-snapshots(self.checked); }
-        }
-        Muted {
-            text: L.t("Export always makes a normal .zip that opens anywhere. Old backups keep working either way.",
-                      "التصدير دايماً يطلّع ملف zip عادي ينفتح بأي مكان. الباكابات القديمة تبقى تشتغل بالحالتين.");
-            wrap: word-wrap;
-        }
-        Heading { text: L.t("Backups to keep per game (0 = keep all)", "كم باكاب تخلي لكل لعبة (0 = خلي الكل)"); }
-        HorizontalLayout {
-            SpinBox {
-                width: 140px;
-                minimum: 0;
-                maximum: 1000;
-                value: root.keep;
-                edited(v) => { root.set-keep(v); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        Heading { text: L.t("Extra folders where you install games", "مجلدات ثانية تنصّب بيها ألعاب"); }
-        Muted {
-            text: L.t("Steam, Epic and GOG are found on their own. ", "Steam و Epic و GOG يلكاها وحده. ") + root.roots-text;
-            wrap: word-wrap;
-        }
-        HorizontalLayout {
-            Button {
-                text: L.t("Add folder...", "ضيف مجلد...");
-                clicked => { root.add-root(); }
-            }
-            Rectangle { horizontal-stretch: 1; }
-        }
-        Heading { text: L.t("Game database", "قاعدة بيانات الألعاب"); }
-        HorizontalLayout {
-            spacing: 8px;
-            Muted {
-                text: root.db-info;
-                vertical-alignment: center;
-                horizontal-stretch: 1;
-                wrap: word-wrap;
-            }
-            Button {
-                text: L.t("Update", "حدّث");
+                text: L.t("Choose folder...", "اختار مجلد...");
+                primary: root.mirror-dir == "";
                 enabled: !root.busy;
-                clicked => { root.update-db(); }
+                clicked => { root.choose-mirror(); }
             }
+            if root.mirror-dir != "": Button {
+                text: L.t("Copy all backups now", "انسخ كل الباكابات هسه");
+                enabled: !root.busy;
+                clicked => { root.mirror-all(); }
+            }
+            if root.mirror-dir != "": Button {
+                text: L.t("Turn off", "طفّيها");
+                enabled: !root.busy;
+                clicked => { root.mirror-off(); }
+            }
+        }
+        Muted {
+            text: L.t("\"Copy all\" copies the backups that aren't there yet, e.g. after plugging the drive back in.",
+                      "\"انسخ الكل\" ينسخ الباكابات اللي بعدها مو هناك، مثلاً بعد ما ترجّع الفلاشة.");
+            wrap: word-wrap;
+        }
+        Heading { text: L.t("Password (optional)", "كلمة سر (اختياري)"); }
+        Muted {
+            text: L.t("Locks the copies with AES-256, so nobody who gets the files (a cloud account, a lost USB stick) can open them. 7-Zip and WinRAR open them with the same password. Write it down: without it the copies can't be opened.",
+                      "تقفل النسخ بتشفير AES-256، فاللي يحصّل الملفات (حساب كلاود، فلاشة ضايعة) ما يكدر يفتحها. 7-Zip و WinRAR يفتحوها بنفس كلمة السر. اكتبها بمكان: بدونها النسخ ما تنفتح.");
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            pw := LineEdit {
+                input-type: password;
+                placeholder-text: root.mirror-locked ? L.t("A password is set. Type a new one to change it", "اكو كلمة سر. اكتب وحدة جديدة حتى تغيّرها") : L.t("Password", "كلمة السر");
+            }
+            Button {
+                text: L.t("Save password", "احفظ كلمة السر");
+                enabled: pw.text != "";
+                clicked => {
+                    root.set-password(pw.text);
+                    pw.text = "";
+                }
+            }
+            if root.mirror-locked: Button {
+                text: L.t("Remove", "شيلها");
+                clicked => { root.set-password(""); }
+            }
+        }
+        Muted {
+            text: root.mirror-locked ? L.t("New copies are locked. Copies made before the password stay as they were.", "النسخ الجديدة مقفولة. النسخ اللي انسوت قبل كلمة السر تبقى مثل ما هي.")
+                : L.t("Copies are not locked.", "النسخ مو مقفولة.");
+            wrap: word-wrap;
         }
         Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Close", "سد");
+                clicked => { root.dialog = ""; }
+            }
+        }
+    }
+
+    if root.dialog == "compare": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Compare backups", "قارن الباكابات");
+        panel-width: 780px;
+        panel-height: 580px;
+        HorizontalLayout {
+            spacing: 8px;
+            Muted {
+                text: L.t("Compare with:", "قارنه ويّه:");
+                vertical-alignment: center;
+            }
+            ComboBox {
+                horizontal-stretch: 1;
+                enabled: !root.comparing;
+                model: root.compare-choices;
+                current-index <=> root.compare-choice;
+                selected => { root.compare-with(self.current-index); }
+            }
+        }
+        T {
+            text: root.comparing ? L.t("Reading the files...", "دا أقرا الملفات...") : root.compare-title;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+        if !root.comparing: Muted { text: root.compare-summary; }
+        ListView {
+            vertical-stretch: 1;
+            for r in root.compare-rows: HorizontalLayout {
+                height: 30px;
+                spacing: 10px;
+                padding-left: 6px;
+                padding-right: 6px;
+                VerticalLayout {
+                    alignment: center;
+                    DiffTag { kind: r.kind; }
+                }
+                T {
+                    text: r.name;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Muted {
+                    text: r.sizes;
+                    vertical-alignment: center;
+                }
+            }
+        }
         HorizontalLayout {
             Rectangle { horizontal-stretch: 1; }
             Button {

@@ -80,19 +80,62 @@ pub fn autostart_on() -> bool {
         .is_ok()
 }
 
+/// Tells the running helper to read the settings again (hotkey on/off, quit if not needed).
+#[cfg(windows)]
+pub fn reload() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowW, PostMessageW, WM_APP};
+    let class = wide(CLASS);
+    unsafe {
+        let h = FindWindowW(class.as_ptr(), std::ptr::null());
+        if !h.is_null() {
+            PostMessageW(h, WM_APP + 3, 0, 0);
+        }
+    }
+}
+
+/// The helper runs when it has a job: watching games or listening for the hotkey.
+fn sync_helper(cfg: &Config) -> Result<()> {
+    let needed = cfg.watch || cfg.hotkey;
+    set_autostart(needed)?;
+    if needed {
+        if is_running() {
+            reload();
+        } else {
+            start()?;
+        }
+    } else {
+        stop();
+    }
+    Ok(())
+}
+
+/// Turns the Ctrl+Shift+F5 quick backup on or off.
+pub fn set_hotkey(cfg: &mut Config, on: bool) -> Result<()> {
+    cfg.hotkey = on;
+    cfg.save()?;
+    sync_helper(cfg)?;
+    if on {
+        say!("{}", tr!(
+            "Ctrl+Shift+F5 now backs up the game you're playing, even in the game. You'll hear a short sound when it's saved.",
+            "هسه Ctrl+Shift+F5 يسوي باكاب للعبة اللي تلعبها، حتى وانت داخل اللعبة. راح تسمع صوت خفيف لمن ينحفظ."
+        ));
+    } else {
+        say!("{}", tr!("The quick backup key is off.", "انطفى زر الباكاب السريع."));
+    }
+    Ok(())
+}
+
 /// Turns "back up when a game closes" on or off.
 pub fn set_watch(cfg: &mut Config, on: bool) -> Result<()> {
     cfg.watch = on;
     cfg.save()?;
-    set_autostart(on)?;
+    sync_helper(cfg)?;
     if on {
-        start()?;
         say!("{}", tr!(
             "Games are backed up right after you close them now. The SaveVault icon next to the clock does this, and it starts with Windows.",
             "هسه كل لعبة ينسوّالها باكاب أول ما تسدها. أيقونة SaveVault جنب الساعة هي اللي تسوي هالشي، وتشتغل وية الويندوز."
         ));
     } else {
-        stop();
         say!("{}", tr!("Backing up when a game closes is off.", "انطفى الباكاب لمن تسد اللعبة."));
     }
     Ok(())
@@ -124,6 +167,9 @@ mod tray {
 
     const WM_TRAY: u32 = WM_APP + 1;
     const WM_NOTE: u32 = WM_APP + 2;
+    const WM_RELOAD: u32 = WM_APP + 3;
+    const HOTKEY_ID: i32 = 1;
+    static HOTKEY_ON: AtomicBool = AtomicBool::new(false);
     const CMD_OPEN: usize = 1;
     const CMD_BACKUP_ALL: usize = 2;
     const CMD_PAUSE: usize = 3;
@@ -277,6 +323,88 @@ mod tray {
         }
     }
 
+    /// Registers or drops Ctrl+Shift+F5 to match the settings; closes the helper if it has no job left.
+    unsafe fn apply_settings(hwnd: HWND) {
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, VK_F5};
+        let cfg = Config::load().unwrap_or_default();
+        if !cfg.watch && !cfg.hotkey {
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            return;
+        }
+        let on = HOTKEY_ON.load(Ordering::Relaxed);
+        if cfg.hotkey && !on {
+            if RegisterHotKey(hwnd, HOTKEY_ID, MOD_CONTROL | MOD_SHIFT | MOD_NOREPEAT, VK_F5 as u32) != 0 {
+                HOTKEY_ON.store(true, Ordering::Relaxed);
+            } else {
+                say!("Ctrl+Shift+F5 is taken by another program");
+                notify(
+                    tr!("Quick backup key unavailable", "زر الباكاب السريع ما يشتغل"),
+                    tr!("Another program already uses Ctrl+Shift+F5.", "برنامج ثاني ماخذ Ctrl+Shift+F5."),
+                    true,
+                );
+            }
+        } else if !cfg.hotkey && on {
+            UnregisterHotKey(hwnd, HOTKEY_ID);
+            HOTKEY_ON.store(false, Ordering::Relaxed);
+        }
+    }
+
+    fn sound(ok: bool) {
+        use windows_sys::Win32::System::Diagnostics::Debug::MessageBeep;
+        unsafe { MessageBeep(if ok { MB_ICONASTERISK } else { MB_ICONHAND }) };
+    }
+
+    /// Ctrl+Shift+F5: back up the games running now (or, if none is seen running, every game
+    /// whose saves changed).
+    fn quick_backup() {
+        let r = (|| -> Result<(Vec<String>, Vec<String>, bool)> {
+            let cfg = Config::load()?;
+            let mut ctx = crate::Ctx::default();
+            let marks = watch::game_marks(&cfg, &mut ctx);
+            let mut games: Vec<String> = watch::running_games(&marks).into_iter().collect();
+            let any_running = !games.is_empty();
+            if !any_running {
+                games = cfg.games.iter().map(|g| g.name.clone()).collect();
+            }
+            let (mut saved, mut same) = (vec![], vec![]);
+            for g in games {
+                match crate::backup_if_changed(&cfg, &mut ctx, &g, Some("quick")) {
+                    Ok(true) => saved.push(g),
+                    Ok(false) => same.push(g),
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        if any_running || !(msg.starts_with("no saves of") || msg.starts_with("save location not found")) {
+                            return Err(e.context(g));
+                        }
+                    }
+                }
+            }
+            Ok((saved, same, any_running))
+        })();
+        reload_lang();
+        match r {
+            Ok((saved, _, _)) if !saved.is_empty() => {
+                say!("Quick backup: {}", saved.join(", "));
+                sound(true);
+                notify(tr!("Saved: {}", "انحفظ: {}", saved.join(", ")), tr!("Quick backup done.", "خلص الباكاب السريع."), false);
+            }
+            Ok((_, same, running)) => {
+                sound(true);
+                let body = if running {
+                    tr!("Nothing changed since the last backup of {}.", "ما تغيّر شي من آخر باكاب لـ {}.", same.join(", "))
+                } else {
+                    tr!("No game is running and no saves changed.", "ماكو لعبة شغّالة وما تغيرت سيفات.")
+                };
+                notify(tr!("Already backed up", "منحفظة من قبل"), body, false);
+            }
+            Err(e) => {
+                say!("Quick backup FAILED: {e:#}");
+                sound(false);
+                notify(tr!("Quick backup failed", "فشل الباكاب السريع"), format!("{e:#}"), true);
+            }
+        }
+    }
+
     unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
             WM_TRAY => {
@@ -302,6 +430,14 @@ mod tray {
                     }
                     Shell_NotifyIconW(NIM_MODIFY, &d);
                 }
+                0
+            }
+            WM_HOTKEY if wp as i32 == HOTKEY_ID => {
+                std::thread::spawn(quick_backup);
+                0
+            }
+            WM_RELOAD => {
+                apply_settings(hwnd);
                 0
             }
             WM_CLOSE => {
@@ -347,6 +483,7 @@ mod tray {
             }
             HWND_.store(hwnd as usize, Ordering::Relaxed);
             add_icon(hwnd);
+            apply_settings(hwnd);
 
             std::thread::spawn(|| {
                 let paused = || PAUSED.load(Ordering::Relaxed);

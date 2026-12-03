@@ -32,6 +32,13 @@ savevault watch status
 savevault running                           # which of your games are running now
 savevault set-exe "My Game" D:\Games\MyGame\game.exe   # only for games added by folder
 savevault set-plain true                    # full zips instead of snapshots
+savevault check NieR                        # read every backup and make sure it restores (or --all)
+savevault compare NieR 2 1                  # what changed between backup 2 and the newest
+savevault compare NieR 1                    # ...or between the newest and the saves now
+savevault mirror E:\SaveCopies --password "..."   # second copy of every new backup, locked
+savevault mirror-all                        # copy the backups that aren't there yet
+savevault mirror off
+savevault hotkey true                       # Ctrl+Shift+F5 backs up the game you're playing
 ```
 
 ## Game database
@@ -44,13 +51,30 @@ New backups are snapshots (`.svb`): a small list of every save file and its hash
 The "Back up when I close a game" checkbox starts a small helper (`SaveVault.exe --watch`, the icon next to the clock) and adds it to Windows startup (HKCU Run, "SaveVault Helper"). A game counts as running while a program inside its install folder runs. About 15 seconds after it closes, its saves are backed up (note "after-play") if they changed, and a notification shows. Right-click the icon to open SaveVault, back up now, pause, or close the helper. Log: `watch.log` next to the config. Games added by folder need their program picked ("Game program..."). Restore warns, and the command line refuses without `--force`, while the game is running.
 
 ## Window
-Steam pictures of each game (cached in `covers\` next to the config), search and sort in My games, a green dot on running games, and coloured tags on backups (automatic, after playing, before restore). Settings → Language switches between English and Arabic.
+Steam pictures of each game (cached in `covers\` next to the config), a list or grid view, search and sort in My games, a green dot on running games, and coloured tags on backups (automatic, after playing, quick key, before restore). Settings → Language switches between English and Arabic.
 
 ## Automatic backups
 `savevault-cli auto on --hours 12` (or the checkbox in the window) adds a Windows Task Scheduler task, "SaveVault Auto Backup", that runs `SaveVault.exe --auto` every 12 hours with no window, even when SaveVault is closed. A run missed while the PC was off happens at the next start. Games whose saves haven't changed are skipped. Log: `auto.log` next to the config. `auto off` removes the task, `auto status` shows the last run.
 
 ## Backups folder on another drive
 On first start SaveVault asks where backups go and suggests `X:\SaveVault Backups` on your other drives. A warning shows while backups sit on the Windows drive. Changing the folder can move the existing backups (`set-dir D:\Backups --move`).
+
+## Second copy
+Settings → Second copy (or `mirror <folder>`) picks a second folder, e.g. a USB drive or a OneDrive / Google Drive folder. Every new backup (by hand, automatic, after playing, quick key) is also written there as a normal `.zip` in `<folder>\<game>\`, so the saves survive if the backups drive dies. "Before restore" safety copies stay local. If the drive is unplugged the backup still works and the log says the copy failed; "Copy all backups now" (`mirror-all`) catches up. "Backups to keep" applies to the second copies too.
+
+An optional password locks the second copies with AES-256 (standard WinZip AES, so 7-Zip and WinRAR open them with the password). The password is kept in the config protected by this Windows account (DPAPI); write it down, because without it the copies can't be opened. SaveVault uses it to import or restore locked copies. Copies made before a password was set stay unlocked.
+
+## Check backups
+"Check" on a backup, "Check all" for a game, or Settings → "Check all games" (`check --all`) reads every file back: snapshot files are unpacked and their blake3 hash compared with the one saved at backup time; zip files are read to the end so their CRC is checked. Broken or missing files are listed in the log.
+
+## Compare
+"Compare..." on a backup shows which save files are new, changed or deleted between it and the saves on this PC now, or any other backup of the game (older to newer, with sizes). Snapshots compare by their saved hashes; zips are read and hashed.
+
+## Quick backup key
+Settings → "Ctrl+Shift+F5 backs up the game I'm playing" (`hotkey true`). The helper next to the clock listens for the key, even inside a game, backs up the running games whose saves changed (note "quick"), plays a short Windows sound and shows a notification. If no game is seen running, it backs up every game whose saves changed. The helper runs while the hotkey or "Back up when I close a game" is on.
+
+## Grid view
+The "Grid" button above My games shows the games as tall Steam library pictures (`library_600x900.jpg`, cached in `covers\` as `<id>p.jpg`). Games without one show the wide picture or a letter. The choice is remembered.
 
 ## Restore all
 "Restore all" (`restore --all`) puts every game's newest backup back where the game reads it. "before-restore" safety copies are never picked. Games that have backups in the folder but aren't in the list (new PC, fresh Windows) are added first.
