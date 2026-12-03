@@ -3,6 +3,7 @@
 ## 2026-12-03: second update
 
 ### بالعربي
+- **شرح خطوة بخطوة:** قسم [Tutorial](README.md#tutorial) بالـ README، من أول تشغيل لحد نقل السيفات لحاسبة جديدة، وبيه شلون تنقل سيف لعبة سولز لحساب ستيم ثاني.
 - **نسخة ثانية تلقائية:** الإعدادات ← النسخة الثانية. تختار فلاشة أو مجلد OneDrive أو Google Drive، وكل باكاب جديد ينسخ هناك هم كملف zip عادي. إذا خرب هارد الباكابات تبقى سيفاتك. إذا الفلاشة مو مشبوكة الباكاب يكمل عادي، وزر "انسخ كل الباكابات هسه" يكمّل الناقص.
 - **قفل بكلمة سر:** النسخ الثانية تنقفل بتشفير AES-256، و 7-Zip و WinRAR يفتحوها بنفس كلمة السر. كلمة السر تنحفظ مشفّرة بحساب الويندوز مالتك. اكتبها بمكان، لأن بدونها النسخ ما تنفتح.
 - **فحص الباكاب:** زر "افحص" يقرا كل ملف بالباكاب ويقارنه بالبصمة اللي انحفظت وياه، حتى تعرف إذا باكاب خربان قبل ما تحتاجه. اكو هم "افحص الكل" للعبة، و"افحص كل الألعاب" بالإعدادات.
@@ -12,6 +13,7 @@
 - نافذة الريستور صارت بالعربي هم.
 
 ### English
+- **Step-by-step guide:** the [Tutorial](README.md#tutorial) section in the README, from the first start to moving saves to a new PC, including how to move a souls game save to another Steam account.
 - **Automatic second copy:** Settings → Second copy. Pick a USB drive or a OneDrive / Google Drive folder and every new backup is also copied there as a normal zip, so the saves survive if the backups drive dies. If the drive is unplugged the backup still works, and "Copy all backups now" catches up.
 - **Password lock:** second copies can be locked with AES-256; 7-Zip and WinRAR open them with the same password. The password is stored protected by your Windows account. Write it down: without it the copies can't be opened.
 - **Check backups:** "Check" reads every file in a backup and compares it with the hash saved at backup time, so a broken backup shows up before you need it. "Check all" does a whole game, Settings → "Check all games" does everything.

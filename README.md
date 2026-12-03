@@ -3,6 +3,158 @@
 أداة تاخذ سيفات الألعاب وتسوي إلها باكاب (ملف zip)، تنقله لأي مكان (فلاشة، هارد ثاني، مجلد سحابي)، وترجعه لمكانه أو لحاسبة ثانية.
 Back up game saves to zip files, move them anywhere, and restore them to where the game reads them, on this PC or another.
 
+## Tutorial
+
+### بالعربي
+
+**1. أول تشغيل**
+- فك ملف `SaveVault-v1.zip` بأي مجلد ودوس دبل كليك على `SaveVault.exe`.
+- يسألك "وين تريد تنحفظ الباكابات؟". اختار مجلد على هارد غير هارد الويندوز (مثلاً `D:\SaveVault Backups`)، حتى إذا خرب C: أو انمسح تبقى الباكابات.
+- أول مرة البرنامج ينزّل قاعدة بيانات الألعاب (حوالي 18 ميغا) بالخلفية.
+
+**2. ضيف ألعابك**
+- دوس **"دوّر على ألعابي المنصّبة"**، يطلعلك كل لعبة سيفاتها موجودة بالحاسبة.
+- أشّر على الألعاب اللي تريدها (أو **"أشّر الكل"**) ودوس **"ضيف المأشّرة"**.
+- لعبة مو منصّبة؟ **"ضيف بالاسم"**. لعبة مو موجودة بالقاعدة؟ **"ضيف بالمجلد"** واختار مجلد السيفات مالها.
+
+**3. سوّي باكاب**
+- اختار اللعبة من **ألعابي**، واكتب ملاحظة إذا تريد (مثلاً "قبل الزعيم")، ودوس **"باكاب هسه"**.
+- **"باكاب للكل"** فوق يسوي باكاب لكل الألعاب سوة.
+
+**4. خلّي الباكاب يصير وحده**
+- أشّر على **"باكاب لمن أسد اللعبة"**: أيقونة جنب الساعة تسوي باكاب بعد ما تسد اللعبة بحوالي 15 ثانية.
+- أشّر على **"وكمان كل ... ساعات"**: باكاب تلقائي حتى لو البرنامج مسدود.
+- **الزر السريع:** الإعدادات ← أشّر على **"Ctrl+Shift+F5 يسوي باكاب للعبة اللي ألعبها"**. بعدها دوس Ctrl+Shift+F5 وانت داخل اللعبة، وتسمع صوت خفيف لمن ينحفظ. يفيد بالألعاب اللي ما بيها حفظ تلقائي.
+
+**5. رجّع سيف (ريستور)**
+- اختار اللعبة، اختار الباكاب من القائمة، ودوس **"ريستور"** (أو دبل كليك على الباكاب).
+- سد اللعبة أول. البرنامج يسوي باكاب للسيفات اللي هسه قبل ما يبدلها، فما يضيع شي.
+- تريد تشوف شنو راح يتغير قبل؟ دوس **"قارن..."**: يطلّع الملفات الجديدة واللي تغيّرت واللي انمسحت.
+
+**6. نسخة ثانية بمكان ثاني**
+- الإعدادات ← **النسخة الثانية** ← **"ضبّطها..."** ← **"اختار مجلد..."**. اختار فلاشة أو مجلد OneDrive أو Google Drive.
+- من هسه كل باكاب جديد ينسخ هناك هم كملف zip عادي.
+- تريد تقفلها؟ اكتب كلمة سر ودوس **"احفظ كلمة السر"**. **اكتب كلمة السر بمكان**، لأن بدونها النسخ ما تنفتح.
+- إذا الفلاشة جانت مو مشبوكة، رجّعها ودوس **"انسخ كل الباكابات هسه"**.
+
+**7. تأكد إن الباكابات سليمة**
+- **"افحص"** لباكاب واحد، **"افحص الكل"** لكل باكابات اللعبة، أو الإعدادات ← **"افحص كل الألعاب"**.
+
+**8. حاسبة جديدة أو ويندوز جديد**
+- نصّب SaveVault، واختار نفس مجلد الباكابات (أو فلاشة النسخة الثانية واستورد منها بـ **"استورد zip"**).
+- دوس **"ريستور للكل"**: كل لعبة يرجعلها أحدث باكاب بمكانها.
+
+**9. أشياء ثانية**
+- **"شبكة"** فوق ألعابي: يعرض الألعاب بصور ستيم الطولية.
+- **"صدّر الأحدث..."**: ينسخ باكاب كملف zip ينفتح بأي مكان، مثلاً حتى تنطيه لصديق.
+- الإعدادات ← **اللغة**: العربي أو English.
+
+**10. نقل سيف لعبة سولز لحساب ستيم ثاني**
+
+سيفات ألعاب السولز مربوطة برقم حساب ستيم (Steam ID): السيف يكون بمجلد اسمه رقم الحساب، و Elden Ring و Nightreign يكتبون الرقم داخل ملف السيف هم. فإذا نقلت السيف لصديقك أو لحسابك الثاني بدون ما تبدل الرقم، اللعبة ترفضه. الأداة `tools\souls_steamid.py` تبدله وحدها، وتحتاج Python منصّب.
+
+*اللي يعطي السيف:*
+1. سد اللعبة، وبـ SaveVault اختار اللعبة ودوس **"باكاب هسه"** وبعدين **"صدّر الأحدث..."**.
+2. دز ملف الـ zip للشخص الثاني.
+
+*اللي ياخذ السيف:*
+1. طفي Steam Cloud للعبة: بستيم كليك يمين على اللعبة ← Properties ← General ← طفي Steam Cloud. لا يرجّعلك السيف القديم.
+2. شغّل اللعبة مرة وحدة وسدها، حتى يتسوّى مجلد حسابك.
+3. بـ SaveVault دوس **"استورد zip"** واختار الملف، وبعدين اختار الباكاب ودوس **"ريستور"**. السيف ينحط بمجلد رقم حساب صاحبه، فسيفك ما ينلمس بهالخطوة.
+4. بمجلد `tools` افتح Terminal واكتب:
+   ```
+   python souls_steamid.py
+   ```
+   يطلعلك حسابات ستيم اللي بالحاسبة، والمجلدات اللي بيها سيفات، وكل مجلد لأي حساب.
+5. انقل السيف لحسابك وبدّل الرقم:
+   ```
+   python souls_steamid.py move EldenRing --swap
+   ```
+   إذا أكو أكثر من مجلد قديم، حدد ياهو: `--from <رقم الحساب القديم>`. الأداة تنسخ بس وما تمسح شي، وسيفك اللي جان بمجلدك تحفظه أول بمجلد `..._before-move_<الوقت>`. وقبل ما تغيّر الملف تفحص التشيك سم، وإذا ما طابقت توكف.
+6. شغّل اللعبة.
+
+إذا عندك ملف السيف بس (`ER0000.sl2` أو `NR0000.sl2`) بدون SaveVault، بدّل الرقم بيه مباشرة وبعدين حطه بمجلد حسابك (`%APPDATA%\EldenRing\<رقمك>`):
+```
+python souls_steamid.py swap "D:\Saves\ER0000.sl2"
+```
+
+أسماء الألعاب: `EldenRing`، `Nightreign`، `DarkSoulsIII`، `DarkSoulsII`، `Sekiro`، `ArmoredCore6`. تبديل الرقم داخل الملف (`--swap`) يشتغل بس لـ Elden Ring و Nightreign. الباقي `move` ينقلهن للمجلد بس. التفاصيل بـ `tools\STEAM-ID.md`.
+
+### English
+
+**1. First start**
+- Unzip `SaveVault-v1.zip` anywhere and double-click `SaveVault.exe`.
+- It asks where backups should go. Pick a folder on a different drive from Windows (e.g. `D:\SaveVault Backups`), so a broken or wiped C: doesn't take your backups with it.
+- The game database (about 18 MB) downloads in the background the first time.
+
+**2. Add your games**
+- Press **Find my installed games** to see every game with saves on this PC.
+- Tick the ones you want (or **Select all**) and press **Add selected**.
+- Not installed? **Add by name**. Not in the database? **Add by folder** and pick its save folder.
+
+**3. Back up**
+- Pick the game in **My games**, type a note if you like (e.g. "before the boss") and press **Back up now**.
+- **Back up all** at the top does every game.
+
+**4. Let it back up on its own**
+- Tick **Back up when I close a game**: the icon next to the clock backs up each game about 15 seconds after it closes.
+- Tick **Also every ... hours**: automatic backups even when SaveVault is closed.
+- **Quick key:** Settings → tick **Ctrl+Shift+F5 backs up the game I'm playing**. Press Ctrl+Shift+F5 in the game and you hear a short sound when it's saved. Handy for games without autosave.
+
+**5. Restore**
+- Pick the game, pick a backup and press **Restore** (or double-click the backup).
+- Close the game first. Your current saves are backed up before anything is replaced, so nothing is lost.
+- Want to see what will change first? **Compare...** lists new, changed and deleted files.
+
+**6. A second copy somewhere else**
+- Settings → **Second copy** → **Set up...** → **Choose folder...**. Pick a USB drive or a OneDrive / Google Drive folder.
+- From now on every new backup is also copied there as a normal zip.
+- To lock the copies, type a password and press **Save password**. **Write the password down**: without it the copies can't be opened.
+- If the drive was unplugged, plug it back in and press **Copy all backups now**.
+
+**7. Make sure backups are fine**
+- **Check** for one backup, **Check all** for a game, or Settings → **Check all games**.
+
+**8. New PC or fresh Windows**
+- Install SaveVault and choose the same backups folder (or import from the second copy with **Import .zip**).
+- Press **Restore all**: every game gets its newest backup back where it reads it.
+
+**9. More**
+- **Grid** above My games shows tall Steam pictures.
+- **Export newest...** copies a backup as a zip that opens anywhere, e.g. to give to a friend.
+- Settings → **Language**: English or Arabic.
+
+**10. Moving a souls game save to another Steam account**
+
+Souls game saves are tied to a Steam ID: the save sits in a folder named after the account, and Elden Ring and Nightreign also write the ID inside the save file. A save moved to a friend or to your other account without changing the ID is refused by the game. `tools\souls_steamid.py` changes it for you (needs Python installed).
+
+*The person giving the save:*
+1. Close the game. In SaveVault pick the game, press **Back up now**, then **Export newest...**.
+2. Send the zip to the other person.
+
+*The person getting the save:*
+1. Turn off Steam Cloud for the game (Steam: right-click the game → Properties → General → Steam Cloud off), or it brings the old save back.
+2. Start the game once and close it, so your account's folder exists.
+3. In SaveVault press **Import .zip**, pick the file, pick the backup and press **Restore**. The save goes into its owner's account folder, so your own save isn't touched in this step.
+4. In the `tools` folder open a terminal and run:
+   ```
+   python souls_steamid.py
+   ```
+   It lists the Steam accounts on this PC, the folders that have saves, and which account each belongs to.
+5. Move the save into your account and change the ID:
+   ```
+   python souls_steamid.py move EldenRing --swap
+   ```
+   If there's more than one old folder, add `--from <old Steam ID>`. It only copies and never deletes; a save already in your folder is kept first as `..._before-move_<time>`. It checks the file's checksums before changing anything and stops if they don't match.
+6. Start the game.
+
+With only the save file (`ER0000.sl2` or `NR0000.sl2`) and no SaveVault, change the ID in the file directly, then put it in your account folder (`%APPDATA%\EldenRing\<your ID>`):
+```
+python souls_steamid.py swap "D:\Saves\ER0000.sl2"
+```
+
+Game names: `EldenRing`, `Nightreign`, `DarkSoulsIII`, `DarkSoulsII`, `Sekiro`, `ArmoredCore6`. Changing the ID inside the file (`--swap`) works for Elden Ring and Nightreign only; for the others `move` just copies the save into the right folder. Details in `tools\STEAM-ID.md`.
+
 ## Use / الاستعمال
 Double-click `SaveVault.exe` for the window (built with [Slint](https://slint.dev)). `savevault-cli.exe` is the same thing from a terminal (no arguments = text menu):
 
