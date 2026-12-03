@@ -1,0 +1,51 @@
+# SaveVault changelog
+
+## 2026-12-03
+
+### بالعربي
+- **ألعاب الأونلاين تنخفي:** ألعاب مثل Fortnite و CS2 و Valorant و The Finals تقدمها محفوظ بسيرفرات اللعبة، فما تطلع بـ "دوّر على ألعابي" ولا بـ "ألعابي". عليها علامة حمرة "أونلاين بس"، وأكو مربع تأشّر عليه إذا تريد تعرضها. البرنامج يعرفها من صفحة اللعبة بستيم: عندها لعب جماعي وماكو لعب فردي.
+- **أداة Steam ID لألعاب السولز** (`tools\souls_steamid.py`): تعرض حسابات ستيم وسيفات ألعاب السولز، وتنقل السيف لمجلد حسابك. ولـ Elden Ring و Nightreign تبدل رقم الحساب داخل ملف السيف وتعيد حساب التشيك سم. وياها دليل `tools\STEAM-ID.md`.
+
+### English
+- **Online games are hidden:** games like Fortnite, CS2, Valorant and The Finals keep progress on their servers, so they no longer show in "Find my installed games" or "My games". They get a red "Online only" tag, and a checkbox shows them. A game counts as online-only when its Steam page has multi-player but no single-player.
+- **Steam ID tool for souls games** (`tools\souls_steamid.py`): lists Steam accounts and souls saves, and moves a save into your account's folder. For Elden Ring and Nightreign it also changes the Steam ID inside the save and fixes the checksums. Guide: `tools\STEAM-ID.md`.
+
+## 2026-12-02: second update
+
+### بالعربي
+
+**الجديد**
+- **باكاب لمن تسد اللعبة:** أيقونة صغيرة جنب الساعة تراقب ألعابك. بعد ما تسد اللعبة بحوالي 15 ثانية تسويلها باكاب (إذا السيفات تغيرت) وتطلعلك إشعار. تشتغل وية الويندوز. كليك يمين عليها: تفتح SaveVault، أو تسوي باكاب هسه، أو توقفها مؤقتاً، أو تسدها.
+- **باكاب أصغر وأسرع:** كل باكاب جديد يخزن بس الملفات اللي تغيرت. بالتجربة، ثاني باكاب لسيف حجمه 3 ميغا أخذ 1 كيلوبايت بس.
+- **نافذة أحلى:** صور الألعاب من ستيم، بحث وترتيب بقائمة ألعابي، نقطة خضرة على اللعبة الشغالة، ألوان للباكابات (تلقائي، بعد اللعب، قبل الريستور)، أوقات مثل "قبل ساعتين"، وحجم الباكابات على الهارد.
+- **واجهة بالعربي:** الإعدادات ← اللغة ← العربي.
+- زر **امسح** لباكاب واحد.
+- زر **برنامج اللعبة** للألعاب المضافة بالمجلد، حتى يعرف SaveVault شوكت تشتغل.
+
+**تحسينات**
+- الريستور يحذرك إذا اللعبة بعدها شغالة.
+- التصدير يطلّع دايماً ملف zip عادي ينفتح بأي مكان.
+- البرامج اللي تشتغل سوة (النافذة، الباكاب التلقائي، المساعد) ما تكتب على باكابات نفس اللعبة بنفس الوقت.
+- الباكابات القديمة (zip) تبقى تشتغل مثل ما هي.
+
+**أوامر جديدة بالـ CLI**
+`watch on/off/status` و `running` و `set-exe` و `set-plain`، و `restore --force`.
+
+### English
+
+**New**
+- **Back up when a game closes:** a small icon next to the clock watches your games. About 15 seconds after you close one, it backs up the saves (only if they changed) and shows a notification. It starts with Windows. Right-click it to open SaveVault, back up now, pause, or close it.
+- **Smaller, faster backups:** new backups only store files that changed. In a test, the second backup of a 3 MB save added just 1 KB.
+- **Nicer window:** Steam game pictures, search and sort in My games, a green dot on running games, coloured tags on backups (automatic, after playing, before restore), times like "2 hours ago", and disk space per game.
+- **Arabic interface:** Settings → Language → العربي.
+- **Delete** button for a single backup.
+- **Game program** button for games added by folder, so SaveVault knows when they run.
+
+**Improved**
+- Restore warns you if the game is still running.
+- Export always makes a normal .zip that opens anywhere.
+- The window, the automatic backup and the helper can't write to the same game's backups at the same time.
+- Old .zip backups keep working as before.
+
+**New CLI commands**
+`watch on/off/status`, `running`, `set-exe`, `set-plain`, and `restore --force`.

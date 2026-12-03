@@ -1,0 +1,30 @@
+[
+  {
+    "label": "SaveVault: build",
+    "command": "cargo",
+    "args": ["build", "--release"],
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
+    "label": "SaveVault: run window",
+    "command": "cargo",
+    "args": ["run", "--release", "--bin", "savevault-gui"],
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
+    "label": "SaveVault: run command line (list)",
+    "command": "cargo",
+    "args": ["run", "--release", "--bin", "savevault", "--", "list"],
+    "cwd": "$ZED_WORKTREE_ROOT"
+  },
+  {
+    "label": "SaveVault: install (copy exes to the project folder)",
+    "command": "powershell",
+    "args": [
+      "-NoProfile",
+      "-Command",
+      "cargo build --release; if ($?) { if (Get-Process SaveVault -ErrorAction SilentlyContinue) { Rename-Item SaveVault.exe SaveVault-old.exe -Force }; Copy-Item target\release\savevault-gui.exe SaveVault.exe -Force; Copy-Item target\release\savevault.exe savevault-cli.exe -Force; 'Installed.' }"
+    ],
+    "cwd": "$ZED_WORKTREE_ROOT"
+  }
+]

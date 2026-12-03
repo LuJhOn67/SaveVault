@@ -1,0 +1,205 @@
+//! The game database: where thousands of games keep their saves on Windows.
+//! Source: the Ludusavi manifest (https://github.com/mtkennerly/ludusavi-manifest), built from
+//! PCGamingWiki. It's downloaded on first use and turned into a small JSON file.
+
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, fs, path::PathBuf, process::Command};
+
+use crate::config::Config;
+
+pub const URL: &str = "https://raw.githubusercontent.com/mtkennerly/ludusavi-manifest/master/data/manifest.yaml";
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct DbGame {
+    pub name: String,
+    /// Path templates like `<winAppData>/Konami/*.sav`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    /// Registry keys like `HKEY_CURRENT_USER/Software/Game`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub registry: Vec<String>,
+    /// Folder names the game installs into (for `<base>`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub install_dirs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub steam: Option<u64>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+pub struct Db {
+    pub updated: String,
+    pub games: Vec<DbGame>,
+    /// (alias, real name)
+    #[serde(default)]
+    pub aliases: Vec<(String, String)>,
+}
+
+// ---- the raw manifest format (only the parts we use)
+
+#[derive(Deserialize)]
+struct RawGame {
+    #[serde(default)]
+    files: BTreeMap<String, Option<RawEntry>>,
+    #[serde(default)]
+    registry: BTreeMap<String, Option<RawEntry>>,
+    #[serde(default, rename = "installDir")]
+    install_dir: BTreeMap<String, serde::de::IgnoredAny>,
+    #[serde(default)]
+    steam: Option<RawSteam>,
+    #[serde(default)]
+    alias: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+struct RawEntry {
+    #[serde(default)]
+    tags: Vec<String>,
+    #[serde(default)]
+    when: Vec<RawWhen>,
+}
+
+#[derive(Deserialize)]
+struct RawWhen {
+    #[serde(default)]
+    os: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RawSteam {
+    #[serde(default)]
+    id: Option<u64>,
+}
+
+fn wanted(e: &Option<RawEntry>) -> bool {
+    let Some(e) = e else { return true };
+    let on_windows = e.when.is_empty() || e.when.iter().any(|w| w.os.as_deref().is_none_or(|o| o == "windows"));
+    let useful = e.tags.is_empty() || e.tags.iter().any(|t| t == "save" || t == "config");
+    on_windows && useful
+}
+
+pub fn parse_manifest(text: &str) -> Result<Db> {
+    let raw: BTreeMap<String, RawGame> = serde_yaml::from_str(text).context("the game database file is broken")?;
+    let mut db = Db { updated: chrono::Local::now().to_rfc3339(), ..Default::default() };
+    for (name, g) in raw {
+        if let Some(target) = g.alias {
+            db.aliases.push((name, target));
+            continue;
+        }
+        let files: Vec<String> = g
+            .files
+            .iter()
+            .filter(|(p, e)| wanted(e) && !p.contains("<xdg") && !p.starts_with("<home>/."))
+            .map(|(p, _)| p.clone())
+            .collect();
+        let registry: Vec<String> = g.registry.iter().filter(|(_, e)| wanted(e)).map(|(k, _)| k.clone()).collect();
+        if files.is_empty() && registry.is_empty() {
+            continue;
+        }
+        db.games.push(DbGame {
+            name,
+            files,
+            registry,
+            install_dirs: g.install_dir.into_keys().collect(),
+            steam: g.steam.and_then(|s| s.id),
+        });
+    }
+    Ok(db)
+}
+
+pub fn location() -> PathBuf {
+    Config::location().with_file_name("games-db.json")
+}
+
+pub fn load() -> Result<Option<Db>> {
+    let p = location();
+    if !p.exists() {
+        return Ok(None);
+    }
+    let text = fs::read_to_string(&p)?;
+    Ok(Some(serde_json::from_str(&text).with_context(|| format!("{} is broken, run: savevault db update", p.display()))?))
+}
+
+/// Downloads the newest manifest and saves the converted database.
+pub fn update() -> Result<Db> {
+    let dir = location().parent().map(|p| p.to_path_buf()).unwrap_or_else(|| ".".into());
+    fs::create_dir_all(&dir)?;
+    let tmp = dir.join("manifest.yaml.part");
+    let ok = Command::new("curl.exe")
+        .args(["-fsSL", "--retry", "2", "-o"])
+        .arg(&tmp)
+        .arg(URL)
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if !ok {
+        let _ = fs::remove_file(&tmp);
+        bail!("couldn't download the game database (no internet?)");
+    }
+    let text = fs::read_to_string(&tmp);
+    let _ = fs::remove_file(&tmp);
+    let db = parse_manifest(&text?)?;
+    let out = location();
+    let part = out.with_extension("json.part");
+    fs::write(&part, serde_json::to_string(&db)?)?;
+    fs::rename(&part, &out)?;
+    Ok(db)
+}
+
+fn norm(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect()
+}
+
+impl Db {
+    /// Exact name (any case, punctuation ignored), following aliases.
+    pub fn get(&self, name: &str) -> Option<&DbGame> {
+        let lower = name.trim().to_lowercase();
+        if let Some(g) = self.games.iter().find(|g| g.name.to_lowercase() == lower) {
+            return Some(g);
+        }
+        let n = norm(name);
+        let find = |n: &str| self.games.iter().find(|g| norm(&g.name) == n);
+        find(&n).or_else(|| {
+            let (_, real) = self.aliases.iter().find(|(a, _)| norm(a) == n)?;
+            find(&norm(real))
+        })
+    }
+
+    /// Best matches first: exact, then starts with, then contains every word.
+    pub fn search(&self, query: &str, limit: usize) -> Vec<&DbGame> {
+        let q = norm(query);
+        let words: Vec<String> = query.split_whitespace().map(norm).filter(|w| !w.is_empty()).collect();
+        if q.is_empty() {
+            return vec![];
+        }
+        let mut hits: Vec<(u8, usize, &DbGame)> = self
+            .games
+            .iter()
+            .filter_map(|g| {
+                let n = norm(&g.name);
+                let score = if n == q {
+                    0
+                } else if n.starts_with(&q) {
+                    1
+                } else if n.contains(&q) {
+                    2
+                } else if words.iter().all(|w| n.contains(w.as_str())) {
+                    3
+                } else {
+                    return None;
+                };
+                Some((score, g.name.len(), g))
+            })
+            .collect();
+        for (alias, real) in &self.aliases {
+            if norm(alias).contains(&q) {
+                if let Some(g) = self.get(real) {
+                    hits.push((2, g.name.len(), g));
+                }
+            }
+        }
+        hits.sort_by(|a, b| (a.0, a.1, &a.2.name).cmp(&(b.0, b.1, &b.2.name)));
+        hits.dedup_by(|a, b| a.2.name == b.2.name);
+        hits.into_iter().take(limit).map(|(_, _, g)| g).collect()
+    }
+}

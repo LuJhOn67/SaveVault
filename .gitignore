@@ -1,0 +1,8 @@
+/target/
+*.exe
+*.part
+__pycache__/
+tools/work/
+*.sl2
+*.sl2.bak
+*.before-id-swap_*

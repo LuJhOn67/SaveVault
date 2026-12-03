@@ -1,0 +1,1032 @@
+import { Button, LineEdit, ListView, CheckBox, SpinBox, TextEdit, Palette, ComboBox } from "std-widgets.slint";
+
+// Language: every text is written twice, English and Arabic.
+export global L {
+    in property <bool> ar;
+    public pure function t(en: string, a: string) -> string {
+        return self.ar ? a : en;
+    }
+}
+
+export struct DetRow {
+    name: string,
+    info: string,
+    checked: bool,
+    added: bool,
+    online: bool,
+}
+
+export struct HitRow {
+    name: string,
+    found: bool,
+    online: bool,
+}
+
+export struct GameRow {
+    idx: int,
+    name: string,
+    sub: string,
+    cover: image,
+    has-cover: bool,
+    initial: string,
+    tint: color,
+    running: bool,
+    online: bool,
+}
+
+export struct BackupRow {
+    date: string,
+    ago: string,
+    info: string,
+    chip: string,
+    // 0 none, 1 automatic, 2 after playing, 3 before restore, 4 own note
+    chip-kind: int,
+}
+
+// Text that lines up on the right in Arabic.
+component T inherits Text {
+    horizontal-alignment: L.ar ? right : left;
+}
+
+component Heading inherits T {
+    font-weight: 700;
+    font-size: 13px;
+}
+
+component Muted inherits T {
+    color: Palette.foreground.transparentize(0.4);
+    font-size: 12px;
+}
+
+component Dot inherits Rectangle {
+    width: 9px;
+    height: 9px;
+    border-radius: 4.5px;
+    background: #22c55e;
+}
+
+// A game picture from Steam, or a coloured tile with the first letter.
+component Cover inherits Rectangle {
+    in property <image> img;
+    in property <bool> has-img;
+    in property <string> initial;
+    in property <color> tint;
+    border-radius: 6px;
+    clip: true;
+    background: root.has-img ? #00000020 : root.tint;
+    if !root.has-img: Text {
+        text: root.initial;
+        color: white;
+        font-size: root.height * 0.45;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    if root.has-img: Image {
+        source: root.img;
+        width: parent.width;
+        height: parent.height;
+        image-fit: cover;
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <int> kind;
+    property <color> c: root.kind == 1 ? #3b82f6 : root.kind == 2 ? #22a55a : root.kind == 3 ? #f59e0b : #8b5cf6;
+    border-radius: 9px;
+    background: root.c.transparentize(0.8);
+    border-width: 1px;
+    border-color: root.c.transparentize(0.4);
+    height: 20px;
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        Text {
+            text: root.text;
+            color: root.c;
+            font-size: 11px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A modal panel over the whole window.
+// Red tag: progress is on the game's servers, nothing to back up.
+component OnlineTag inherits Rectangle {
+    border-radius: 9px;
+    background: #ef444430;
+    border-width: 1px;
+    border-color: #ef4444aa;
+    height: 18px;
+    width: tag-text.preferred-width + 14px;
+    tag-text := Text {
+        text: L.t("Online only", "أونلاين بس");
+        color: #ef4444;
+        font-size: 10px;
+        font-weight: 700;
+    }
+}
+
+component Dialog inherits Rectangle {
+    in property <string> title;
+    in property <length> panel-width: 600px;
+    in property <length> panel-height: 480px;
+    background: #00000099;
+    TouchArea { }
+    Rectangle {
+        width: min(root.panel-width, root.width - 40px);
+        height: min(root.panel-height, root.height - 40px);
+        background: Palette.background;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: Palette.border;
+        VerticalLayout {
+            padding: 18px;
+            spacing: 10px;
+            T {
+                text: root.title;
+                font-size: 18px;
+                font-weight: 700;
+            }
+            @children
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "SaveVault";
+    icon: @image-url("icon.png");
+    preferred-width: 1200px;
+    preferred-height: 760px;
+    min-width: 960px;
+    min-height: 620px;
+
+    // main view
+    in property <[GameRow]> games;
+    in property <int> game-count;
+    in-out property <int> game-index: -1;
+    in-out property <string> game-query;
+    in-out property <int> game-sort: 0;
+    in-out property <bool> show-online-games;
+    in property <int> online-games-hidden;
+    in property <string> game-title;
+    in property <string> game-stats;
+    in property <bool> game-running;
+    in property <image> game-cover;
+    in property <bool> game-has-cover;
+    in property <string> game-initial;
+    in property <color> game-tint;
+    in property <bool> needs-exe;
+    in property <string> locations;
+    in property <[BackupRow]> backups;
+    in-out property <int> backup-index: -1;
+    in property <string> log;
+    in property <bool> busy;
+    in property <string> status;
+    in property <string> backup-root;
+
+    // dialogs: "", "detect", "search", "folder", "restore", "restore-all", "location", "settings"
+    in-out property <string> dialog;
+    in property <[DetRow]> detected;
+    in property <bool> detecting;
+    in-out property <bool> show-online;
+    in property <int> online-hidden;
+    in property <[HitRow]> hits;
+    in property <string> restore-text;
+    in property <bool> restore-running;
+    in property <int> keep;
+    in property <string> roots-text;
+    in property <string> db-info;
+    in-out property <string> folder-name;
+    in-out property <string> folder-path;
+    in-out property <bool> auto-on;
+    in-out property <int> auto-hours: 12;
+    in property <string> auto-status;
+    in-out property <bool> watch-on;
+    in property <string> watch-status;
+    in property <bool> helper-running;
+    in-out property <bool> snapshots: true;
+    in property <bool> warn-drive;
+    in property <[string]> drive-folders;
+    in-out property <bool> move-old: true;
+    in property <bool> first-run;
+    in property <string> restore-all-text;
+    in property <string> restore-all-running;
+
+    callback select-game(int);
+    callback filter-games(string, int);
+    callback backup(string);
+    callback backup-all();
+    callback ask-restore(int);
+    callback do-restore();
+    callback extract(int);
+    callback export(bool);
+    callback delete-backup(int);
+    callback open-backups();
+    callback open-location();
+    callback remove-game();
+    callback choose-exe();
+    callback detect();
+    callback select-all-detected();
+    callback toggle-online(bool);
+    callback add-detected();
+    callback search(string);
+    callback add-hit(int);
+    callback browse-save-folder();
+    callback add-folder();
+    callback import-zip();
+    callback change-backup-dir();
+    callback set-keep(int);
+    callback add-root();
+    callback update-db();
+    callback set-auto(bool, int);
+    callback set-watch(bool);
+    callback set-snapshots(bool);
+    callback set-lang(string);
+    callback choose-location(string);
+    callback keep-location();
+    callback ask-restore-all();
+    callback do-restore-all();
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: L.t("Find my installed games", "دوّر على ألعابي المنصّبة");
+                primary: true;
+                enabled: !root.busy;
+                clicked => { root.detect(); }
+            }
+            Button {
+                text: L.t("Add by name", "ضيف بالاسم");
+                enabled: !root.busy;
+                clicked => { root.dialog = "search"; }
+            }
+            Button {
+                text: L.t("Add by folder", "ضيف بالمجلد");
+                enabled: !root.busy;
+                clicked => {
+                    root.folder-name = "";
+                    root.folder-path = "";
+                    root.dialog = "folder";
+                }
+            }
+            Button {
+                text: L.t("Import .zip", "استورد zip");
+                enabled: !root.busy;
+                clicked => { root.import-zip(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Back up all", "باكاب للكل");
+                enabled: !root.busy && root.game-count > 0;
+                clicked => { root.backup-all(); }
+            }
+            Button {
+                text: L.t("Restore all", "ريستور للكل");
+                enabled: !root.busy;
+                clicked => { root.ask-restore-all(); }
+            }
+            Button {
+                text: L.t("Settings", "الإعدادات");
+                clicked => { root.dialog = "settings"; }
+            }
+        }
+
+        if root.warn-drive: Rectangle {
+            background: #f59e0b30;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: #f59e0b;
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 10px;
+                T {
+                    text: L.t("Your backups are on the same drive as Windows. If that drive dies or gets wiped, the backups go with it. Pick a folder on another drive.",
+                              "الباكابات مالتك على نفس الهارد اللي بيه الويندوز. إذا الهارد خرب أو انمسح، تروح وياه. اختار مجلد على هارد ثاني.");
+                    wrap: word-wrap;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: L.t("Choose backup folder", "اختار مجلد الباكاب");
+                    clicked => { root.dialog = "location"; }
+                }
+            }
+        }
+
+        // How backups happen on their own.
+        Rectangle {
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: Palette.border;
+            HorizontalLayout {
+                padding: 8px;
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 10px;
+                CheckBox {
+                    text: L.t("Back up when I close a game", "باكاب لمن أسد اللعبة");
+                    checked <=> root.watch-on;
+                    toggled => { root.set-watch(self.checked); }
+                }
+                if root.watch-on && root.helper-running: Dot { y: (parent.height - self.height) / 2; }
+                Muted {
+                    text: root.watch-status;
+                    vertical-alignment: center;
+                    overflow: elide;
+                    max-width: 220px;
+                }
+                Rectangle {
+                    width: 1px;
+                    background: Palette.border;
+                }
+                CheckBox {
+                    text: L.t("Also every", "وكمان كل");
+                    checked <=> root.auto-on;
+                    toggled => { root.set-auto(self.checked, root.auto-hours); }
+                }
+                SpinBox {
+                    width: 100px;
+                    minimum: 1;
+                    maximum: 168;
+                    value <=> root.auto-hours;
+                    edited(v) => {
+                        if (root.auto-on) {
+                            root.set-auto(true, v);
+                        }
+                    }
+                }
+                Text {
+                    text: L.t("hours", "ساعات");
+                    vertical-alignment: center;
+                }
+                Muted {
+                    text: root.auto-status;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                Button {
+                    text: L.t("Backup folder...", "مجلد الباكاب...");
+                    enabled: !root.busy;
+                    clicked => { root.dialog = "location"; }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 14px;
+            vertical-stretch: 1;
+
+            // ---- my games
+            VerticalLayout {
+                width: 36%;
+                spacing: 6px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    Heading {
+                        text: L.t("My games", "ألعابي") + "  (" + root.game-count + ")";
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    ComboBox {
+                        width: 150px;
+                        model: [L.t("Name", "بالاسم"), L.t("Last backup", "آخر باكاب"), L.t("Most space", "أكثر مساحة"), L.t("Running first", "الشغّالة أول")];
+                        current-index <=> root.game-sort;
+                        selected => { root.filter-games(root.game-query, root.game-sort); }
+                    }
+                }
+                LineEdit {
+                    placeholder-text: L.t("Search my games", "دوّر بألعابي");
+                    text <=> root.game-query;
+                    edited(t) => { root.filter-games(t, root.game-sort); }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for g in root.games: Rectangle {
+                        height: 66px;
+                        border-radius: 8px;
+                        background: g.idx == root.game-index ? Palette.accent-background.transparentize(0.75) : (gta.has-hover ? Palette.alternate-background : transparent);
+                        gta := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.game-index = g.idx;
+                                root.select-game(g.idx);
+                            }
+                        }
+                        HorizontalLayout {
+                            padding: 6px;
+                            spacing: 10px;
+                            Cover {
+                                width: 116px;
+                                img: g.cover;
+                                has-img: g.has-cover;
+                                initial: g.initial;
+                                tint: g.tint;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 3px;
+                                horizontal-stretch: 1;
+                                HorizontalLayout {
+                                    spacing: 6px;
+                                    T {
+                                        text: g.name;
+                                        font-weight: 600;
+                                        overflow: elide;
+                                        horizontal-stretch: 1;
+                                    }
+                                    if g.online: OnlineTag { y: (parent.height - self.height) / 2; }
+                                    if g.running: Dot { y: (parent.height - self.height) / 2; }
+                                }
+                                Muted {
+                                    text: g.sub;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.online-games-hidden > 0 || root.show-online-games: CheckBox {
+                    text: L.t("Show online-only games (", "اعرض ألعاب الأونلاين (") + root.online-games-hidden + ")";
+                    checked <=> root.show-online-games;
+                    toggled => { root.filter-games(root.game-query, root.game-sort); }
+                }
+                if root.game-count == 0: Muted {
+                    text: L.t("No games yet. Press \"Find my installed games\".", "ماكو ألعاب بعد. دوس \"دوّر على ألعابي المنصّبة\".");
+                    wrap: word-wrap;
+                }
+            }
+
+            // ---- the chosen game
+            VerticalLayout {
+                spacing: 8px;
+                horizontal-stretch: 1;
+                HorizontalLayout {
+                    spacing: 14px;
+                    if root.game-index >= 0: Cover {
+                        width: 214px;
+                        height: 100px;
+                        img: root.game-cover;
+                        has-img: root.game-has-cover;
+                        initial: root.game-initial;
+                        tint: root.game-tint;
+                    }
+                    VerticalLayout {
+                        spacing: 4px;
+                        alignment: center;
+                        horizontal-stretch: 1;
+                        T {
+                            text: root.game-index >= 0 ? root.game-title : L.t("Pick a game on the left", "اختار لعبة من القائمة");
+                            font-size: 22px;
+                            font-weight: 700;
+                            overflow: elide;
+                        }
+                        if root.game-index >= 0: Muted { text: root.game-stats; }
+                        if root.game-running: HorizontalLayout {
+                            spacing: 6px;
+                            alignment: L.ar ? end : start;
+                            Dot { y: (parent.height - self.height) / 2; }
+                            Text {
+                                text: L.t("Running now", "شغّالة هسه");
+                                color: #22a55a;
+                                font-size: 12px;
+                                font-weight: 600;
+                            }
+                        }
+                    }
+                }
+                if root.game-index >= 0: Heading { text: L.t("Save locations", "مكان السيفات"); }
+                Muted {
+                    text: root.locations;
+                    wrap: word-wrap;
+                }
+                if root.needs-exe: HorizontalLayout {
+                    spacing: 8px;
+                    Muted {
+                        text: L.t("SaveVault can't see when this game runs. Pick its program so it gets backed up when you close it.",
+                                  "SaveVault ما يعرف شوكت تشتغل هاي اللعبة. اختار البرنامج مالها حتى ينسوالها باكاب لمن تسدها.");
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: L.t("Game program...", "برنامج اللعبة...");
+                        clicked => { root.choose-exe(); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    note := LineEdit {
+                        placeholder-text: L.t("Note (optional), e.g. before the boss", "ملاحظة (اختياري)، مثلاً: قبل الزعيم");
+                        enabled: root.game-index >= 0;
+                    }
+                    Button {
+                        text: L.t("Back up now", "باكاب هسه");
+                        primary: true;
+                        enabled: !root.busy && root.game-index >= 0;
+                        clicked => {
+                            root.backup(note.text);
+                            note.text = "";
+                        }
+                    }
+                    Button {
+                        text: L.t("Open save folder", "افتح مجلد السيفات");
+                        enabled: root.game-index >= 0;
+                        clicked => { root.open-location(); }
+                    }
+                    Button {
+                        text: L.t("Remove", "شيل");
+                        enabled: !root.busy && root.game-index >= 0;
+                        clicked => { root.remove-game(); }
+                    }
+                }
+                Heading { text: L.t("Backups", "الباكابات"); }
+                ListView {
+                    vertical-stretch: 1;
+                    for b[i] in root.backups: Rectangle {
+                        height: 46px;
+                        border-radius: 6px;
+                        background: i == root.backup-index ? Palette.accent-background.transparentize(0.75) : (bta.has-hover ? Palette.alternate-background : transparent);
+                        bta := TouchArea {
+                            clicked => { root.backup-index = i; }
+                            double-clicked => {
+                                root.backup-index = i;
+                                root.ask-restore(i);
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                width: 170px;
+                                T {
+                                    text: b.ago;
+                                    font-weight: 600;
+                                }
+                                Muted {
+                                    text: b.date;
+                                    font-size: 11px;
+                                }
+                            }
+                            if b.chip-kind > 0: VerticalLayout {
+                                alignment: center;
+                                Chip {
+                                    text: b.chip;
+                                    kind: b.chip-kind;
+                                }
+                            }
+                            Muted {
+                                text: b.info;
+                                vertical-alignment: center;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+                if root.game-index >= 0 && root.backups.length == 0: Muted {
+                    text: L.t("No backups yet. Press \"Back up now\".", "ماكو باكابات بعد. دوس \"باكاب هسه\".");
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Button {
+                        text: L.t("Restore", "ريستور");
+                        primary: true;
+                        enabled: !root.busy && root.backup-index >= 0;
+                        clicked => { root.ask-restore(root.backup-index); }
+                    }
+                    Button {
+                        text: L.t("Extract to folder...", "طلّعه بمجلد...");
+                        enabled: !root.busy && root.backup-index >= 0;
+                        clicked => { root.extract(root.backup-index); }
+                    }
+                    Button {
+                        text: L.t("Export newest...", "صدّر الأحدث...");
+                        enabled: !root.busy && root.backups.length > 0;
+                        clicked => { root.export(false); }
+                    }
+                    Button {
+                        text: L.t("Export all...", "صدّر الكل...");
+                        enabled: !root.busy && root.backups.length > 0;
+                        clicked => { root.export(true); }
+                    }
+                    Button {
+                        text: L.t("Delete", "امسح");
+                        enabled: !root.busy && root.backup-index >= 0;
+                        clicked => { root.delete-backup(root.backup-index); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button {
+                        text: L.t("Open backups folder", "افتح مجلد الباكابات");
+                        clicked => { root.open-backups(); }
+                    }
+                }
+            }
+        }
+
+        TextEdit {
+            height: 90px;
+            text: root.log;
+            read-only: true;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+
+        Muted {
+            text: root.busy ? L.t("Working: ", "دا يشتغل: ") + root.status : L.t("Backups folder: ", "مجلد الباكابات: ") + root.backup-root;
+            overflow: elide;
+        }
+    }
+
+    if root.dialog == "detect": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Games found on this PC", "الألعاب اللي لكيتها بالحاسبة");
+        panel-width: 680px;
+        panel-height: 560px;
+        Muted {
+            text: root.detecting ? L.t("Looking through 20,000+ games...", "دا أدوّر بأكثر من 20,000 لعبة...")
+                : (root.detected.length == 0 ? L.t("No games from the database were found.", "ما لكيت ولا لعبة من قاعدة البيانات.")
+                : L.t("Tick the games you want, then press Add.", "أشّر على الألعاب اللي تريدها، وبعدين دوس ضيف."));
+        }
+        ListView {
+            vertical-stretch: 1;
+            for row[i] in root.detected: HorizontalLayout {
+                height: 44px;
+                spacing: 10px;
+                padding-left: 4px;
+                CheckBox {
+                    checked <=> row.checked;
+                    enabled: !row.added;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        T {
+                            text: row.name + (row.added ? L.t("   (already added)", "   (مضافة)") : "");
+                        }
+                        if row.online: OnlineTag { }
+                    }
+                    Muted {
+                        text: row.info;
+                        font-size: 11px;
+                    }
+                }
+            }
+        }
+        if !root.detecting && root.online-hidden > 0: CheckBox {
+            text: L.t("Show online-only games (", "اعرض ألعاب الأونلاين (") + root.online-hidden
+                + L.t(" hidden: their progress is on the game's servers, nothing to back up)", " مخفية: تقدمها محفوظ بسيرفرات اللعبة، ماكو شي ينحفظ)");
+            checked <=> root.show-online;
+            toggled => { root.toggle-online(self.checked); }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: L.t("Select all", "أشّر الكل");
+                enabled: !root.detecting;
+                clicked => { root.select-all-detected(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Close", "سد");
+                clicked => { root.dialog = ""; }
+            }
+            Button {
+                text: L.t("Add selected", "ضيف المأشّرة");
+                primary: true;
+                enabled: !root.detecting;
+                clicked => { root.add-detected(); }
+            }
+        }
+    }
+
+    if root.dialog == "search": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Add a game by name", "ضيف لعبة بالاسم");
+        q := LineEdit {
+            placeholder-text: L.t("Type a game name, e.g. Silent Hill 2", "اكتب اسم اللعبة، مثلاً Silent Hill 2");
+            edited(t) => { root.search(t); }
+            accepted(t) => { root.search(t); }
+            init => { self.focus(); }
+        }
+        Muted {
+            text: L.t("20,000+ games. Click one to add it. Games that aren't installed can still be added.",
+                      "أكثر من 20,000 لعبة. دوس على وحدة حتى تضيفها. تكدر تضيف حتى الألعاب اللي مو منصّبة.");
+            wrap: word-wrap;
+        }
+        ListView {
+            vertical-stretch: 1;
+            for h[i] in root.hits: Rectangle {
+                height: 34px;
+                border-radius: 6px;
+                background: ta.has-hover ? Palette.alternate-background : transparent;
+                ta := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.add-hit(i); }
+                }
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 10px;
+                    Text {
+                        text: h.name;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                    }
+                    if h.online: OnlineTag { y: (parent.height - self.height) / 2; }
+                    Text {
+                        text: h.found ? L.t("saves found on this PC", "سيفاتها موجودة بالحاسبة") : "";
+                        vertical-alignment: center;
+                        color: #22a55a;
+                        font-size: 12px;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Close", "سد");
+                clicked => { root.dialog = ""; }
+            }
+        }
+    }
+
+    if root.dialog == "folder": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Add a game by its save folder", "ضيف لعبة من مجلد سيفاتها");
+        panel-height: 300px;
+        Muted { text: L.t("For games that aren't in the database.", "للألعاب اللي مو موجودة بقاعدة البيانات."); }
+        Heading { text: L.t("Game name", "اسم اللعبة"); }
+        LineEdit { text <=> root.folder-name; }
+        Heading { text: L.t("Save folder (or a single save file)", "مجلد السيفات (أو ملف سيف واحد)"); }
+        HorizontalLayout {
+            spacing: 8px;
+            LineEdit {
+                text <=> root.folder-path;
+                placeholder-text: L.t("Paste a path or press Browse", "الصق المسار أو دوس تصفّح");
+            }
+            Button {
+                text: L.t("Browse...", "تصفّح...");
+                clicked => { root.browse-save-folder(); }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Cancel", "إلغاء");
+                clicked => { root.dialog = ""; }
+            }
+            Button {
+                text: L.t("Add", "ضيف");
+                primary: true;
+                enabled: root.folder-name != "" && root.folder-path != "";
+                clicked => { root.add-folder(); }
+            }
+        }
+    }
+
+    if root.dialog == "restore": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Restore this backup?", "ترجّع هذا الباكاب؟");
+        panel-height: 380px;
+        if root.restore-running: Rectangle {
+            background: #ef444430;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: #ef4444;
+            HorizontalLayout {
+                padding: 10px;
+                T {
+                    text: L.t("The game is running now! Close it first, or it may write over the restored saves.",
+                              "اللعبة شغّالة هسه! سدها أول، لا تكتب فوق السيفات اللي رجّعتها.");
+                    wrap: word-wrap;
+                    font-weight: 600;
+                }
+            }
+        }
+        T {
+            text: root.restore-text;
+            wrap: word-wrap;
+            vertical-stretch: 1;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Cancel", "إلغاء");
+                clicked => { root.dialog = ""; }
+            }
+            Button {
+                text: root.restore-running ? L.t("Restore anyway", "رجّعه على كل حال") : L.t("Restore", "ريستور");
+                primary: !root.restore-running;
+                clicked => {
+                    root.dialog = "";
+                    root.do-restore();
+                }
+            }
+        }
+    }
+
+    if root.dialog == "location": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Where should backups go?", "وين تريد تنحفظ الباكابات؟");
+        panel-height: 470px;
+        Muted {
+            text: L.t("Best on a different drive from Windows, so a broken or wiped C: drive doesn't take your backups with it. Automatic backups go here too.",
+                      "الأفضل على هارد غير هارد الويندوز، حتى إذا خرب أو انمسح C: ما تروح الباكابات وياه. الباكابات التلقائية هم تروح هنا.");
+            wrap: word-wrap;
+        }
+        T {
+            text: L.t("Now: ", "هسه: ") + root.backup-root;
+            overflow: elide;
+        }
+        for d in root.drive-folders: Button {
+            text: L.t("Use ", "استعمل ") + d;
+            enabled: !root.busy;
+            clicked => { root.choose-location(d); }
+        }
+        if root.drive-folders.length == 0: Muted {
+            text: L.t("No other drive found. A USB drive or a cloud folder (OneDrive, Google Drive) works too.",
+                      "ما لكيت هارد ثاني. فلاشة أو مجلد سحابي (OneDrive، Google Drive) هم يمشي.");
+            wrap: word-wrap;
+        }
+        Button {
+            text: L.t("Choose another folder...", "اختار مجلد ثاني...");
+            enabled: !root.busy;
+            clicked => { root.choose-location(""); }
+        }
+        CheckBox {
+            text: L.t("Move the backups I already have to the new folder", "انقل الباكابات اللي عندي للمجلد الجديد");
+            checked <=> root.move-old;
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: root.first-run ? L.t("Keep them in Documents", "خليها بالـ Documents") : L.t("Close", "سد");
+                clicked => { root.keep-location(); }
+            }
+        }
+    }
+
+    if root.dialog == "restore-all": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Restore all games?", "ترجّع كل الألعاب؟");
+        panel-height: 540px;
+        Muted {
+            text: L.t("Each game gets its newest backup put back where the game reads it. The saves there now are backed up first, so nothing is lost. Close your games first.",
+                      "كل لعبة يرجعلها أحدث باكاب بمكانها. السيفات اللي هسه هناك ينسوالها باكاب أول، فما يضيع شي. سد ألعابك أول.");
+            wrap: word-wrap;
+        }
+        if root.restore-all-running != "": Rectangle {
+            background: #ef444430;
+            border-radius: 6px;
+            border-width: 1px;
+            border-color: #ef4444;
+            HorizontalLayout {
+                padding: 10px;
+                T {
+                    text: L.t("Running now, close them first: ", "شغّالة هسه، سدها أول: ") + root.restore-all-running;
+                    wrap: word-wrap;
+                    font-weight: 600;
+                }
+            }
+        }
+        TextEdit {
+            vertical-stretch: 1;
+            text: root.restore-all-text;
+            read-only: true;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Cancel", "إلغاء");
+                clicked => { root.dialog = ""; }
+            }
+            Button {
+                text: L.t("Restore all", "ريستور للكل");
+                primary: true;
+                clicked => {
+                    root.dialog = "";
+                    root.do-restore-all();
+                }
+            }
+        }
+    }
+
+    if root.dialog == "settings": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Settings", "الإعدادات");
+        panel-height: 600px;
+        Heading { text: L.t("Language", "اللغة"); }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: L.ar ? end : start;
+            Button {
+                text: "English";
+                primary: !L.ar;
+                clicked => { root.set-lang("en"); }
+            }
+            Button {
+                text: "العربي";
+                primary: L.ar;
+                clicked => { root.set-lang("ar"); }
+            }
+        }
+        Heading { text: L.t("Backups folder", "مجلد الباكابات"); }
+        HorizontalLayout {
+            spacing: 8px;
+            Muted {
+                text: root.backup-root;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Button {
+                text: L.t("Change...", "غيّر...");
+                clicked => { root.change-backup-dir(); }
+            }
+        }
+        Heading { text: L.t("Backup style", "نوع الباكاب"); }
+        CheckBox {
+            text: L.t("Only store files that changed (smaller, faster backups)", "خزّن بس الملفات اللي تغيرت (باكاب أصغر وأسرع)");
+            checked <=> root.snapshots;
+            toggled => { root.set-snapshots(self.checked); }
+        }
+        Muted {
+            text: L.t("Export always makes a normal .zip that opens anywhere. Old backups keep working either way.",
+                      "التصدير دايماً يطلّع ملف zip عادي ينفتح بأي مكان. الباكابات القديمة تبقى تشتغل بالحالتين.");
+            wrap: word-wrap;
+        }
+        Heading { text: L.t("Backups to keep per game (0 = keep all)", "كم باكاب تخلي لكل لعبة (0 = خلي الكل)"); }
+        HorizontalLayout {
+            SpinBox {
+                width: 140px;
+                minimum: 0;
+                maximum: 1000;
+                value: root.keep;
+                edited(v) => { root.set-keep(v); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Heading { text: L.t("Extra folders where you install games", "مجلدات ثانية تنصّب بيها ألعاب"); }
+        Muted {
+            text: L.t("Steam, Epic and GOG are found on their own. ", "Steam و Epic و GOG يلكاها وحده. ") + root.roots-text;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            Button {
+                text: L.t("Add folder...", "ضيف مجلد...");
+                clicked => { root.add-root(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Heading { text: L.t("Game database", "قاعدة بيانات الألعاب"); }
+        HorizontalLayout {
+            spacing: 8px;
+            Muted {
+                text: root.db-info;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                wrap: word-wrap;
+            }
+            Button {
+                text: L.t("Update", "حدّث");
+                enabled: !root.busy;
+                clicked => { root.update-db(); }
+            }
+        }
+        Rectangle { vertical-stretch: 1; }
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Close", "سد");
+                clicked => { root.dialog = ""; }
+            }
+        }
+    }
+}

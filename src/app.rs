@@ -1,0 +1,678 @@
+//! Actions shared by the command line, the console menu and the GUI.
+//! Output goes through `say!` so the GUI can show it in its log.
+
+use anyhow::{bail, Context, Result};
+use std::path::{Path, PathBuf};
+
+use crate::{
+    config::{Config, Game},
+    db, paths, resolve, say, scan,
+    vault::{self, Source, Sources},
+};
+
+/// The game database and the scan of this PC, loaded only when needed.
+#[derive(Default)]
+pub struct Ctx {
+    db: Option<db::Db>,
+    env: Option<resolve::Env>,
+}
+
+impl Ctx {
+    pub fn both(&mut self, cfg: &Config) -> Result<(&db::Db, &resolve::Env)> {
+        if self.db.is_none() {
+            self.db = Some(match db::load()? {
+                Some(d) => d,
+                None => {
+                    say!("Downloading the game database (one time, about 18 MB)...");
+                    let d = db::update()?;
+                    say!("Game database ready: {} games.", d.games.len());
+                    d
+                }
+            });
+        }
+        if self.env.is_none() {
+            let extra: Vec<PathBuf> = cfg.roots.iter().map(PathBuf::from).collect();
+            self.env = Some(resolve::Env::new(&extra));
+        }
+        Ok((self.db.as_ref().unwrap(), self.env.as_ref().unwrap()))
+    }
+
+    pub fn set_db(&mut self, d: db::Db) {
+        self.db = Some(d);
+    }
+}
+
+
+
+pub fn found_any(s: &Sources) -> bool {
+    !s.items.is_empty() || !s.registry.is_empty()
+}
+
+pub fn print_sources(s: &Sources) {
+    if !found_any(s) {
+        say!("     (nothing found on this PC)");
+    }
+    for i in &s.items {
+        say!("     {}", i.path.display());
+    }
+    for r in &s.registry {
+        say!("     registry: {r}");
+    }
+}
+
+/// Where a game's saves are right now.
+pub fn sources(cfg: &Config, ctx: &mut Ctx, game: &Game) -> Result<Sources> {
+    if !game.db {
+        let p = paths::expand(&game.path);
+        if !p.exists() {
+            bail!("save location not found: {}", p.display());
+        }
+        return Ok(Sources { items: vec![Source { path: p, base: None }], registry: vec![], clean: true });
+    }
+    let (db, env) = ctx.both(cfg)?;
+    let g = db
+        .get(&game.name)
+        .with_context(|| format!("{} isn't in the game database anymore", game.name))?;
+    let s = env.resolve(g);
+    if !found_any(&s) {
+        bail!("no saves of {} found on this PC (installed and played at least once?)", game.name);
+    }
+    Ok(s)
+}
+
+pub fn list(cfg: &Config, ctx: &mut Ctx) {
+    say!("Backups folder: {}", cfg.backup_root().display());
+    if cfg.games.is_empty() {
+        say!("No games yet.");
+        return;
+    }
+    let root = cfg.backup_root();
+    for (i, g) in cfg.games.iter().enumerate() {
+        let backups = vault::list_backups(&root, &g.name);
+        let last = backups
+            .first()
+            .map(|b| format!("last {}", vault::fmt_created(&b.manifest.created)))
+            .unwrap_or_else(|| "never backed up".into());
+        say!("{:>3}) {}  [{} backup(s), {}]", i + 1, g.name, backups.len(), last);
+        match sources(cfg, ctx, g) {
+            Ok(s) => print_sources(&s),
+            Err(e) => say!("     ({e:#})"),
+        }
+    }
+}
+
+pub fn print_backups(list: &[vault::BackupInfo]) {
+    for (i, b) in list.iter().enumerate() {
+        say!(
+            "{:>3}) {}  {} files, {}{}",
+            i + 1,
+            vault::fmt_created(&b.manifest.created),
+            b.manifest.files,
+            vault::fmt_size(b.size),
+            b.manifest.note.as_deref().map(|n| format!("  ({n})")).unwrap_or_default()
+        );
+    }
+}
+
+pub struct Detected {
+    pub name: String,
+    pub sources: Sources,
+    pub files: u64,
+    pub bytes: u64,
+    pub modified: Option<std::time::SystemTime>,
+    pub steam: Option<u64>,
+    /// Online-only game (progress lives on servers): hidden unless asked for.
+    pub online: bool,
+}
+
+/// Every database game with saves on this PC, most recently played first.
+pub fn detect(cfg: &Config, ctx: &mut Ctx) -> Result<Vec<Detected>> {
+    let (db, env) = ctx.both(cfg)?;
+    let mut v: Vec<Detected> = db
+        .games
+        .iter()
+        .filter_map(|g| {
+            let s = env.resolve(g);
+            if !found_any(&s) {
+                return None;
+            }
+            let (mut files, mut bytes, mut modified) = (0, 0, None);
+            for i in &s.items {
+                let (f, b, m) = scan::stats(&i.path);
+                files += f;
+                bytes += b;
+                modified = modified.max(m);
+            }
+            Some(Detected { name: g.name.clone(), sources: s, files, bytes, modified, steam: g.steam, online: false })
+        })
+        .collect();
+    let ids: Vec<u64> = v.iter().filter_map(|d| d.steam).collect();
+    crate::online::check(&ids);
+    for d in &mut v {
+        d.online = crate::online::online_only(&d.name, d.steam).unwrap_or(false);
+    }
+    v.sort_by(|a, b| b.modified.cmp(&a.modified));
+    Ok(v)
+}
+
+pub fn print_detected(cfg: &Config, found: &[Detected]) {
+    if found.is_empty() {
+        say!("No games from the database found on this PC.");
+    }
+    for (i, d) in found.iter().enumerate() {
+        let online = if d.online { "  [ONLINE ONLY]" } else { "" };
+        say!(
+            "{:>3}) {}{}{online}  [{} files, {}, played {}]",
+            i + 1,
+            d.name,
+            if cfg.find(&d.name).is_some() { "  (added)" } else { "" },
+            d.files,
+            vault::fmt_size(d.bytes),
+            scan::fmt_time(d.modified)
+        );
+    }
+}
+
+pub fn add_db_games(cfg: &mut Config, names: &[String]) -> Result<()> {
+    let mut n = 0;
+    for name in names {
+        if cfg.find(name).is_some() {
+            continue;
+        }
+        cfg.games.push(Game { name: name.clone(), path: String::new(), db: true, ..Default::default() });
+        say!("{}", crate::tr!("Added {name}", "انضافت {name}"));
+        n += 1;
+    }
+    if n > 0 {
+        cfg.save()?;
+    } else {
+        say!("{}", crate::tr!("Nothing new to add.", "ماكو شي جديد أضيفه."));
+    }
+    Ok(())
+}
+
+pub fn add_game(cfg: &mut Config, name: &str, path: &str) -> Result<()> {
+    let name = name.trim();
+    if name.is_empty() {
+        bail!("the name is empty");
+    }
+    let real = paths::expand(path);
+    if !real.exists() {
+        bail!("{} doesn't exist", real.display());
+    }
+    let real = std::fs::canonicalize(&real).map(strip_unc).unwrap_or(real);
+    let token = paths::tokenize(&real);
+    match cfg.index_of(name) {
+        Some(i) => {
+            cfg.games[i].path = token;
+            cfg.games[i].db = false;
+            say!("Updated {name}: {}", real.display());
+        }
+        None => {
+            cfg.games.push(Game { name: name.to_string(), path: token, db: false, ..Default::default() });
+            say!("Added {name}: {}", real.display());
+        }
+    }
+    cfg.save()
+}
+
+/// canonicalize returns `\\?\C:\...`; keep paths readable.
+fn strip_unc(p: PathBuf) -> PathBuf {
+    let s = p.to_string_lossy();
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => p,
+    }
+}
+
+/// Which program is the game (for games added by folder), so the watcher sees it start and stop.
+pub fn set_exe(cfg: &mut Config, name: &str, exe: &str) -> Result<()> {
+    let i = cfg.index_of(name).with_context(|| format!("no game called {name}"))?;
+    let p = paths::expand(exe);
+    if !p.exists() {
+        bail!("{} doesn't exist", p.display());
+    }
+    cfg.games[i].exe = paths::tokenize(&p);
+    cfg.save()?;
+    say!("{}", crate::tr!("{name} runs from {}", "{name} تشتغل من {}", p.display()));
+    Ok(())
+}
+
+pub fn remove_game(cfg: &mut Config, name: &str) -> Result<()> {
+    let i = cfg.index_of(name).with_context(|| format!("no game called {name}"))?;
+    let g = cfg.games.remove(i);
+    cfg.save()?;
+    say!("Removed {} (its backups are still in {})", g.name, vault::game_dir(&cfg.backup_root(), &g.name).display());
+    Ok(())
+}
+
+pub fn backup_one(cfg: &Config, ctx: &mut Ctx, name: &str, dest: Option<&Path>, note: Option<&str>) -> Result<()> {
+    let game = cfg.find(name).with_context(|| format!("no game called {name}"))?;
+    let src = sources(cfg, ctx, game)?;
+    let root = dest.map(|d| d.to_path_buf()).unwrap_or_else(|| cfg.backup_root());
+    // A backup into another folder must work on its own, so it's always a full zip.
+    let b = vault::backup(&game.name, &src, &root, note, cfg.plain_zips || dest.is_some())?;
+    let places = src.items.len() + src.registry.len();
+    let size = if vault::is_snapshot(&b.path) {
+        format!("{}, {} new", vault::fmt_size(b.manifest.bytes), vault::fmt_size(b.size))
+    } else {
+        vault::fmt_size(b.size)
+    };
+    say!(
+        "  {}: {} files ({size}){} -> {}",
+        game.name,
+        b.manifest.files,
+        if places > 1 { format!(" from {places} places") } else { String::new() },
+        b.path.display()
+    );
+    if cfg.keep > 0 && dest.is_none() {
+        let n = vault::prune(&root, &game.name, cfg.keep)?;
+        if n > 0 {
+            say!("  deleted {n} old backup(s), keeping the newest {}", cfg.keep);
+        }
+    }
+    Ok(())
+}
+
+pub fn restore_one(cfg: &Config, ctx: &mut Ctx, zip: &Path, to: Option<&Path>, merge: bool) -> Result<()> {
+    let m = vault::read_manifest(zip)?;
+    let game = cfg.find(&m.game).cloned();
+    // A game added by folder restores to its current folder.
+    let custom = game.as_ref().filter(|g| !g.db).map(|g| paths::expand(&g.path));
+    // Saves inside an install folder follow the game if it was installed somewhere else.
+    let install = if to.is_none() && m.roots.iter().any(|r| r.base.is_some()) {
+        match ctx.both(cfg) {
+            Ok((db, env)) => db.get(&m.game).and_then(|g| env.find_install_dir(g)),
+            Err(_) => None,
+        }
+    } else {
+        None
+    };
+    let home = move |m: &vault::Manifest, r: &vault::RootEntry| -> PathBuf {
+        if m.roots.len() == 1 {
+            if let Some(p) = &custom {
+                return p.clone();
+            }
+        }
+        let src = paths::expand(&r.source);
+        if let (Some(b), Some(new)) = (&r.base, &install) {
+            let old = paths::expand(b);
+            if !old.exists() {
+                if let Ok(rel) = src.strip_prefix(&old) {
+                    return new.join(rel);
+                }
+            }
+        }
+        src
+    };
+    let r = vault::restore(zip, &cfg.backup_root(), to, merge, cfg.plain_zips, &home)?;
+    if let Some(s) = &r.safety {
+        say!("{}", crate::tr!("Your previous saves were backed up first: {}", "السيفات اللي جانت قبل انسوالها باكاب أول: {}", s.path.display()));
+    }
+    say!("{}", crate::tr!("Restored {} files of {}:", "رجعت {} ملف من {}:", r.files, m.game));
+    for t in &r.targets {
+        say!("     {}", t.display());
+    }
+    if r.registry > 0 {
+        say!("     + {} registry key(s)", r.registry);
+    }
+    for w in &r.warnings {
+        say!("Warning: {w}");
+    }
+    Ok(())
+}
+
+pub fn import_one(cfg: &mut Config, zip: &Path) -> Result<()> {
+    let (dest, m) = vault::import(cfg, zip)?;
+    if cfg.find(&m.game).is_none() {
+        cfg.games.push(game_from_manifest(&m));
+        cfg.save()?;
+        say!("New game added: {}", m.game);
+    }
+    say!("Imported backup of {} from {}: {}", m.game, vault::fmt_created(&m.created), dest.display());
+    Ok(())
+}
+
+/// Single-folder backups become a folder game; the rest come from the database.
+fn game_from_manifest(m: &vault::Manifest) -> Game {
+    match (m.roots.as_slice(), m.registry.is_empty() && m.clean) {
+        ([r], true) => Game { name: m.game.clone(), path: r.source.clone(), db: false, ..Default::default() },
+        _ => Game { name: m.game.clone(), path: String::new(), db: true, ..Default::default() },
+    }
+}
+
+/// Adds every game that has backups in the backups folder but isn't in the list
+/// (a new PC, a fresh Windows, or a backups folder from somewhere else).
+pub fn adopt_vault(cfg: &mut Config) -> Result<Vec<String>> {
+    let root = cfg.backup_root();
+    let mut added = Vec::new();
+    for dir in std::fs::read_dir(&root).into_iter().flatten().flatten().filter(|e| e.path().is_dir()) {
+        let Some(path) = std::fs::read_dir(dir.path())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .find(|p| vault::is_backup_file(p))
+        else {
+            continue;
+        };
+        let Ok(m) = vault::read_manifest(&path) else { continue };
+        if cfg.find(&m.game).is_none() {
+            cfg.games.push(game_from_manifest(&m));
+            added.push(m.game);
+        }
+    }
+    if !added.is_empty() {
+        cfg.save()?;
+        say!("Found backups of {} more game(s) in the backups folder: {}", added.len(), added.join(", "));
+    }
+    Ok(added)
+}
+
+// ------------------------------------------------ restore all
+
+/// The newest real backup (not a "before-restore" safety copy) of every game.
+pub fn restore_all_plan(cfg: &Config) -> Vec<vault::BackupInfo> {
+    let root = cfg.backup_root();
+    cfg.games
+        .iter()
+        .filter_map(|g| {
+            vault::list_backups(&root, &g.name)
+                .into_iter()
+                .find(|b| b.manifest.note.as_deref() != Some(vault::SAFETY_NOTE))
+        })
+        .collect()
+}
+
+/// Puts every game's newest backup back where the game reads it.
+pub fn restore_all(cfg: &Config, ctx: &mut Ctx) -> Result<()> {
+    let plan = restore_all_plan(cfg);
+    if plan.is_empty() {
+        bail!("there are no backups to restore");
+    }
+    let (mut ok, mut bad) = (0, 0);
+    for b in &plan {
+        match restore_one(cfg, ctx, &b.path, None, false) {
+            Ok(()) => ok += 1,
+            Err(e) => {
+                say!("{}: {} {e:#}", b.manifest.game, crate::tr!("FAILED:", "فشل:"));
+                bad += 1;
+            }
+        }
+    }
+    say!("{}", crate::tr!("Restore all: {ok} game(s) restored, {bad} failed", "ريستور للكل: رجعت {ok} لعبة، {bad} فشلت"));
+    Ok(())
+}
+
+// ------------------------------------------------ automatic backups
+
+pub const TASK_NAME: &str = "SaveVault Auto Backup";
+const AUTO_DONE: &str = "Automatic backup finished:";
+
+pub fn auto_log_path() -> PathBuf {
+    Config::location().with_file_name("auto.log")
+}
+
+/// Backs up a game only if its saves changed since any of its backups. Returns true if it did.
+pub fn backup_if_changed(cfg: &Config, ctx: &mut Ctx, name: &str, note: Option<&str>) -> Result<bool> {
+    let game = cfg.find(name).with_context(|| format!("no game called {name}"))?;
+    let src = sources(cfg, ctx, game)?;
+    let fp = vault::fingerprint(&src)?;
+    let root = cfg.backup_root();
+    if vault::list_backups(&root, &game.name).iter().any(|b| b.manifest.fingerprint.as_deref() == Some(fp.as_str())) {
+        return Ok(false);
+    }
+    backup_one(cfg, ctx, name, None, note)?;
+    Ok(true)
+}
+
+/// What the scheduled task runs: back up every game whose saves changed.
+pub fn auto_backup() -> Result<()> {
+    let cfg = Config::load()?;
+    let mut ctx = Ctx::default();
+    let root = cfg.backup_root();
+    std::fs::create_dir_all(&root)
+        .with_context(|| format!("the backups folder {} isn't reachable (drive unplugged?)", root.display()))?;
+    let (mut saved, mut same, mut skipped, mut bad) = (0, 0, 0, 0);
+    for g in &cfg.games {
+        match backup_if_changed(&cfg, &mut ctx, &g.name, Some("auto")) {
+            Ok(true) => saved += 1,
+            Ok(false) => same += 1,
+            Err(e) => {
+                let msg = format!("{e:#}");
+                if msg.starts_with("no saves of") || msg.starts_with("save location not found") {
+                    skipped += 1; // not installed here: not an error
+                } else {
+                    say!("{}: FAILED: {msg}", g.name);
+                    bad += 1;
+                }
+            }
+        }
+    }
+    say!(
+        "{AUTO_DONE} {saved} backed up, {same} unchanged{}{}",
+        if skipped > 0 { format!(", {skipped} not on this PC") } else { String::new() },
+        if bad > 0 { format!(", {bad} failed") } else { String::new() }
+    );
+    Ok(())
+}
+
+pub const AUTO_FAILED: &str = "Automatic backup failed:";
+
+/// The last "finished" (or "failed") line of the automatic backup log.
+pub fn last_auto_run() -> Option<String> {
+    let text = std::fs::read_to_string(auto_log_path()).ok()?;
+    text.lines()
+        .rev()
+        .find(|l| l.contains(AUTO_DONE) || l.contains(AUTO_FAILED))
+        .map(|l| l.replace(AUTO_DONE, "").trim().to_string())
+}
+
+/// Sends `say!` output to auto.log (and the console when `echo`).
+pub fn log_auto_to_file(echo: bool) {
+    log_to_file(auto_log_path(), echo);
+}
+
+/// Sends `say!` output to a log file (and the console when `echo`).
+pub fn log_to_file(path: PathBuf, echo: bool) {
+    crate::log::set_sink(move |line: &str| {
+        use std::io::Write;
+        if echo {
+            println!("{line}");
+        }
+        if let Some(d) = path.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        // Keep the log small: drop the older half past 512 KB.
+        if std::fs::metadata(&path).map(|m| m.len() > 512_000).unwrap_or(false) {
+            if let Ok(t) = std::fs::read_to_string(&path) {
+                let mut cut = t.len() / 2;
+                while !t.is_char_boundary(cut) {
+                    cut += 1;
+                }
+                let rest = &t[cut..];
+                let rest = rest.find('\n').map(|i| &rest[i + 1..]).unwrap_or(rest);
+                let _ = std::fs::write(&path, rest);
+            }
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            let _ = writeln!(f, "{} {}", chrono::Local::now().format("%Y-%m-%d %H:%M"), line.trim());
+        }
+    });
+}
+
+/// Entry point for the scheduled task (`--auto`).
+pub fn run_auto_mode(echo: bool) {
+    log_auto_to_file(echo);
+    if let Err(e) = auto_backup() {
+        say!("{AUTO_FAILED} {e:#}");
+    }
+}
+
+/// The program the scheduled task should start: the window exe (no console flashing).
+fn auto_exe() -> Result<PathBuf> {
+    let me = std::env::current_exe()?;
+    let dir = me.parent().context("no exe folder")?;
+    for name in ["savevault-gui.exe", "SaveVault.exe"] {
+        let p = dir.join(name);
+        if p.exists() && !p.file_name().unwrap().eq_ignore_ascii_case(me.file_name().unwrap()) {
+            return Ok(p);
+        }
+    }
+    Ok(me)
+}
+
+fn xml_escape(s: &str) -> String {
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// Turns automatic backups on (every `hours`) or off (0), through Windows Task Scheduler.
+pub fn set_auto(cfg: &mut Config, hours: u32) -> Result<()> {
+    use std::process::{Command, Stdio};
+    if hours == 0 {
+        let _ = Command::new("schtasks")
+            .args(["/Delete", "/TN", TASK_NAME, "/F"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+        cfg.auto_hours = 0;
+        cfg.save()?;
+        say!("Automatic backups are off.");
+        return Ok(());
+    }
+    let exe = auto_exe()?;
+    let workdir = exe.parent().map(|p| p.display().to_string()).unwrap_or_default();
+    let start = (chrono::Local::now() + chrono::Duration::minutes(15)).format("%Y-%m-%dT%H:%M:%S");
+    let user = format!(
+        "{}\\{}",
+        std::env::var("USERDOMAIN").unwrap_or_default(),
+        std::env::var("USERNAME").unwrap_or_default()
+    );
+    let xml = format!(
+        r#"<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>SaveVault: backs up game saves that changed.</Description></RegistrationInfo>
+  <Triggers>
+    <TimeTrigger>
+      <Repetition><Interval>PT{hours}H</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+      <StartBoundary>{start}</StartBoundary>
+      <Enabled>true</Enabled>
+    </TimeTrigger>
+  </Triggers>
+  <Principals>
+    <Principal id="Author"><UserId>{user}</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal>
+  </Principals>
+  <Settings>
+    <MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>
+    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+    <StartWhenAvailable>true</StartWhenAvailable>
+    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>
+    <IdleSettings><StopOnIdleEnd>false</StopOnIdleEnd><RestartOnIdle>false</RestartOnIdle></IdleSettings>
+    <AllowStartOnDemand>true</AllowStartOnDemand>
+    <Enabled>true</Enabled>
+    <Hidden>false</Hidden>
+    <ExecutionTimeLimit>PT2H</ExecutionTimeLimit>
+    <Priority>7</Priority>
+  </Settings>
+  <Actions Context="Author">
+    <Exec><Command>{cmd}</Command><Arguments>--auto</Arguments><WorkingDirectory>{wd}</WorkingDirectory></Exec>
+  </Actions>
+</Task>
+"#,
+        user = xml_escape(&user),
+        cmd = xml_escape(&exe.display().to_string()),
+        wd = xml_escape(&workdir),
+    );
+    // Task Scheduler wants UTF-16 with a BOM.
+    let mut bytes = vec![0xFF, 0xFE];
+    for u in xml.encode_utf16() {
+        bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    let tmp = std::env::temp_dir().join(format!("savevault-task-{}.xml", std::process::id()));
+    std::fs::write(&tmp, bytes)?;
+    let out = Command::new("schtasks")
+        .args(["/Create", "/TN", TASK_NAME, "/F", "/XML"])
+        .arg(&tmp)
+        .output()
+        .context("couldn't run schtasks")?;
+    let _ = std::fs::remove_file(&tmp);
+    if !out.status.success() {
+        bail!("Task Scheduler refused: {}", String::from_utf8_lossy(&out.stderr).trim());
+    }
+    cfg.auto_hours = hours;
+    cfg.save()?;
+    say!("Automatic backups are on: every {hours} hours (first one in 15 minutes), into {}", cfg.backup_root().display());
+    Ok(())
+}
+
+// ------------------------------------------------ backup location
+
+fn drive_of(p: &Path) -> Option<String> {
+    let s = p.to_string_lossy();
+    let mut c = s.chars();
+    match (c.next(), c.next()) {
+        (Some(l), Some(':')) if l.is_ascii_alphabetic() => Some(format!("{}:", l.to_ascii_uppercase())),
+        _ => None,
+    }
+}
+
+pub fn system_drive() -> String {
+    std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_uppercase()
+}
+
+/// True when backups sit on the Windows drive, next to the saves they protect.
+pub fn backups_on_system_drive(cfg: &Config) -> bool {
+    drive_of(&cfg.backup_root()).is_none_or(|d| d == system_drive())
+}
+
+/// Suggested backup folders on the other drives.
+pub fn other_drive_folders() -> Vec<String> {
+    let sys = system_drive();
+    (b'D'..=b'Z')
+        .map(|c| format!("{}:", c as char))
+        .filter(|d| *d != sys && Path::new(&format!("{d}\\")).exists())
+        .map(|d| format!("{d}\\SaveVault Backups"))
+        .collect()
+}
+
+/// Changes the backups folder and moves the backups that were in the old one.
+pub fn change_backup_dir(cfg: &mut Config, path: &str, move_old: bool) -> Result<()> {
+    let old = cfg.backup_root();
+    set_dir(cfg, path)?;
+    let new = cfg.backup_root();
+    if move_old {
+        let n = vault::move_backups(&old, &new)?;
+        if n > 0 {
+            say!("Moved {n} backup(s) from {} to {}", old.display(), new.display());
+        }
+    }
+    adopt_vault(cfg)?;
+    if cfg.auto_hours > 0 {
+        say!("Automatic backups now go to {}", new.display());
+    }
+    Ok(())
+}
+
+pub fn set_dir(cfg: &mut Config, path: &str) -> Result<()> {
+    let p = paths::expand(path);
+    std::fs::create_dir_all(&p).with_context(|| format!("can't create {}", p.display()))?;
+    cfg.backup_dir = Some(paths::tokenize(&p));
+    cfg.save()?;
+    say!("Backups now go to {}", p.display());
+    Ok(())
+}
+
+pub fn add_root(cfg: &mut Config, path: &str) -> Result<()> {
+    let p = paths::expand(path);
+    if !p.is_dir() {
+        bail!("{} isn't a folder", p.display());
+    }
+    let t = paths::tokenize(&p);
+    if !cfg.roots.contains(&t) {
+        cfg.roots.push(t);
+        cfg.save()?;
+    }
+    say!("Games installed in {} will be found now.", p.display());
+    Ok(())
+}

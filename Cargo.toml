@@ -1,0 +1,33 @@
+[package]
+name = "savevault"
+version = "0.1.0"
+edition = "2021"
+description = "Back up game saves, move them anywhere, and put them back"
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+chrono = "0.4"
+clap = { version = "4", features = ["derive"] }
+dirs = "6"
+flate2 = "1"
+glob = "0.3.4"
+rfd = "0.18.0"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9.34"
+slint = "1.19.1"
+toml = "0.8"
+walkdir = "2"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Diagnostics_ToolHelp", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_Security"] }
+winreg = "0.56.0"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true
+
+[build-dependencies]
+slint-build = "1.19.1"
+winresource = "0.1.34"

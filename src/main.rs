@@ -1,0 +1,402 @@
+use anyhow::{bail, Context, Result};
+use clap::{Parser, Subcommand};
+use savevault::*;
+use std::path::PathBuf;
+
+use savevault::config::Config;
+
+#[derive(Parser)]
+#[command(name = "savevault", version, about = "Back up game saves, move them anywhere, and put them back.\nRun with no arguments for the menu.")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// List registered games and their backups
+    List,
+    /// Find every installed game whose saves are on this PC (uses the game database)
+    Detect {
+        /// Add all of them
+        #[arg(long)]
+        add: bool,
+        /// Also show online-only games (their progress is on servers, so they're hidden)
+        #[arg(long)]
+        all: bool,
+    },
+    /// Add a game. With only a name it's looked up in the game database; with a path, that folder/file is used
+    Add { name: String, path: Option<String> },
+    /// Unregister a game (its backups stay on disk)
+    Remove { name: String },
+    /// Back up one game, or every game with --all
+    Backup {
+        name: Option<String>,
+        #[arg(long)]
+        all: bool,
+        /// Write the backup to this folder instead of the backups folder
+        #[arg(long)]
+        dest: Option<PathBuf>,
+        /// A short note added to the file name, e.g. "before-boss"
+        #[arg(long)]
+        note: Option<String>,
+        /// Skip games whose saves haven't changed since a backup
+        #[arg(long)]
+        changed_only: bool,
+    },
+    /// Put a backup back (the game's newest one, unless --pick or --file)
+    Restore {
+        name: Option<String>,
+        /// Every game's newest backup, back where the games read them
+        #[arg(long)]
+        all: bool,
+        /// Which backup: 1 = newest, 2 = the one before...
+        #[arg(long, default_value_t = 1)]
+        pick: usize,
+        /// Restore this zip file directly
+        #[arg(long)]
+        file: Option<PathBuf>,
+        /// Extract to this folder instead of where the game reads it (nothing gets deleted)
+        #[arg(long)]
+        to: Option<PathBuf>,
+        /// Keep files at the save location that aren't in the backup
+        #[arg(long)]
+        merge: bool,
+        /// Restore even if the game seems to be running
+        #[arg(long)]
+        force: bool,
+    },
+    /// Look for save folders by guessing (for games the database doesn't know)
+    Scan,
+    /// The game database
+    Db {
+        #[command(subcommand)]
+        cmd: DbCmd,
+    },
+    /// Bring a backup .zip (from another PC, USB...) into the backups folder
+    Import { zip: PathBuf },
+    /// Copy a game's newest backup (or --all) to a folder
+    Export {
+        name: String,
+        dest: PathBuf,
+        #[arg(long)]
+        all: bool,
+    },
+    /// Delete old backups of a game, keeping the newest N
+    Prune {
+        name: String,
+        #[arg(long)]
+        keep: usize,
+    },
+    /// Change where backups are stored
+    SetDir {
+        path: String,
+        /// Also move the existing backups there
+        #[arg(long = "move")]
+        move_old: bool,
+    },
+    /// Automatic backups through Windows Task Scheduler
+    Auto {
+        #[command(subcommand)]
+        cmd: AutoCmd,
+    },
+    /// Keep only the newest N backups per game after each backup (0 = keep all)
+    SetKeep { n: usize },
+    /// Add a folder where you install games (Steam, Epic and GOG are found on their own)
+    AddRoot { path: String },
+    /// Back up each game right after it closes (a helper icon next to the clock, starts with Windows)
+    Watch {
+        #[command(subcommand)]
+        cmd: WatchCmd,
+    },
+    /// Tell SaveVault which program is the game (only needed for games added by folder), so it knows when it runs
+    SetExe { name: String, exe: String },
+    /// Plain zip backups (true) or snapshots that only store changed files (false, default)
+    SetPlain { on: bool },
+    /// Which of your games are running now
+    Running,
+}
+
+#[derive(Subcommand)]
+enum WatchCmd {
+    On,
+    Off,
+    Status,
+    /// Watch in this console (for testing; the helper icon normally does this)
+    Run,
+}
+
+#[derive(Subcommand)]
+enum AutoCmd {
+    /// Back up changed games every N hours (default 12)
+    On {
+        #[arg(long, default_value_t = 12)]
+        hours: u32,
+    },
+    Off,
+    /// Do an automatic backup right now
+    Run,
+    Status,
+}
+
+#[derive(Subcommand)]
+enum DbCmd {
+    /// Download the newest game database
+    Update,
+    /// Search games by name
+    Search { query: String },
+    /// Show where a game keeps its saves, and what's on this PC
+    Show { name: String },
+}
+
+fn main() {
+    if std::env::args().any(|a| a == "--auto") {
+        run_auto_mode(true);
+        return;
+    }
+    let cli = Cli::parse();
+    let result = match cli.cmd {
+        None => menu::run(),
+        Some(cmd) => run(cmd),
+    };
+    if let Err(e) = result {
+        eprintln!("Error: {e:#}");
+        std::process::exit(1);
+    }
+}
+
+fn run(cmd: Cmd) -> Result<()> {
+    let mut cfg = Config::load()?;
+    let mut ctx = Ctx::default();
+    match cmd {
+        Cmd::List => list(&cfg, &mut ctx),
+        Cmd::Detect { add, all } => {
+            let mut found = detect(&cfg, &mut ctx)?;
+            let hidden = found.iter().filter(|d| d.online).count();
+            if !all {
+                found.retain(|d| !d.online);
+            }
+            print_detected(&cfg, &found);
+            if hidden > 0 && !all {
+                println!("({hidden} online-only game(s) hidden; their progress is on servers. --all shows them)");
+            }
+            if add {
+                let names: Vec<String> = found.iter().map(|d| d.name.clone()).collect();
+                add_db_games(&mut cfg, &names)?;
+            }
+        }
+        Cmd::Add { name, path: Some(path) } => add_game(&mut cfg, &name, &path)?,
+        Cmd::Add { name, path: None } => {
+            let (db, _) = ctx.both(&cfg)?;
+            let g = match db.get(&name) {
+                Some(g) => g.name.clone(),
+                None => {
+                    let hits = db.search(&name, 15);
+                    match hits.len() {
+                        0 => bail!("{name} isn't in the game database. Add it with a path: savevault add \"{name}\" <save folder>"),
+                        1 => hits[0].name.clone(),
+                        _ => {
+                            println!("Which one? Use the exact name:");
+                            for h in hits {
+                                println!("  {}", h.name);
+                            }
+                            return Ok(());
+                        }
+                    }
+                }
+            };
+            add_db_games(&mut cfg, &[g])?;
+        }
+        Cmd::Remove { name } => remove_game(&mut cfg, &name)?,
+        Cmd::Backup { name, all, dest, note, changed_only } => {
+            let names: Vec<String> = if all {
+                cfg.games.iter().map(|g| g.name.clone()).collect()
+            } else {
+                vec![name.context("give a game name, or --all")?]
+            };
+            if names.is_empty() {
+                bail!("no games added yet (try: savevault detect --add)");
+            }
+            let mut failed = 0;
+            for n in &names {
+                let r = if changed_only && dest.is_none() {
+                    backup_if_changed(&cfg, &mut ctx, n, note.as_deref()).map(|done| {
+                        if !done {
+                            println!("  {n}: unchanged");
+                        }
+                    })
+                } else {
+                    backup_one(&cfg, &mut ctx, n, dest.as_deref(), note.as_deref())
+                };
+                if let Err(e) = r {
+                    eprintln!("  {n}: FAILED: {e:#}");
+                    failed += 1;
+                }
+            }
+            if failed > 0 {
+                bail!("{failed} of {} backups failed", names.len());
+            }
+        }
+        Cmd::Restore { all: true, force, .. } => {
+            adopt_vault(&mut cfg)?;
+            if !force {
+                let marks = watch::game_marks(&cfg, &mut ctx);
+                let running = watch::running_games(&marks);
+                if !running.is_empty() {
+                    bail!("close these first (or add --force): {}", running.into_iter().collect::<Vec<_>>().join(", "));
+                }
+            }
+            restore_all(&cfg, &mut ctx)?;
+        }
+        Cmd::Restore { name, pick, file, to, merge, force, .. } => {
+            let zip = match (file, name) {
+                (Some(f), _) => f,
+                (None, Some(n)) => {
+                    let game = cfg.find(&n).with_context(|| format!("no game called {n}"))?;
+                    let list = vault::list_backups(&cfg.backup_root(), &game.name);
+                    let b = list.get(pick.max(1) - 1).with_context(|| {
+                        format!("{} has {} backup(s), there is no #{pick}", game.name, list.len())
+                    })?;
+                    b.path.clone()
+                }
+                (None, None) => bail!("give a game name or --file <zip>"),
+            };
+            if to.is_none() && !force {
+                let game = vault::read_manifest(&zip)?.game;
+                if watch::is_running(&cfg, &mut ctx, &game) {
+                    bail!("{game} is running. Close it first, or add --force");
+                }
+            }
+            restore_one(&cfg, &mut ctx, &zip, to.as_deref(), merge)?;
+        }
+        Cmd::Scan => {
+            for (i, c) in scan::scan().iter().enumerate() {
+                println!(
+                    "{:>3}) {}  [{} files, {}, changed {}]\n     {}",
+                    i + 1,
+                    c.label,
+                    c.files,
+                    vault::fmt_size(c.bytes),
+                    scan::fmt_time(c.modified),
+                    c.path.display()
+                );
+            }
+        }
+        Cmd::Db { cmd } => match cmd {
+            DbCmd::Update => {
+                println!("Downloading the game database...");
+                let d = db::update()?;
+                println!("Game database ready: {} games.", d.games.len());
+            }
+            DbCmd::Search { query } => {
+                let (db, env) = ctx.both(&cfg)?;
+                let hits = db.search(&query, 30);
+                if hits.is_empty() {
+                    println!("No game matches \"{query}\".");
+                }
+                for g in hits {
+                    let s = env.resolve(g);
+                    println!("  {}{}", g.name, if found_any(&s) { "  [saves found on this PC]" } else { "" });
+                }
+            }
+            DbCmd::Show { name } => {
+                let (db, env) = ctx.both(&cfg)?;
+                let g = db
+                    .get(&name)
+                    .or_else(|| db.search(&name, 1).into_iter().next())
+                    .with_context(|| format!("{name} isn't in the game database"))?;
+                println!("{}", g.name);
+                println!("Where it keeps saves:");
+                for f in &g.files {
+                    println!("  {f}");
+                }
+                for r in &g.registry {
+                    println!("  registry: {r}");
+                }
+                if let Some(d) = env.find_install_dir(g) {
+                    println!("Installed at: {}", d.display());
+                }
+                let s = env.resolve(g);
+                println!("Found on this PC:");
+                print_sources(&s);
+            }
+        },
+        Cmd::Import { zip } => import_one(&mut cfg, &zip)?,
+        Cmd::Export { name, dest, all } => {
+            let game = cfg.find(&name).with_context(|| format!("no game called {name}"))?;
+            for p in vault::export(&cfg.backup_root(), &game.name, &dest, all)? {
+                println!("Copied {}", p.display());
+            }
+        }
+        Cmd::Prune { name, keep } => {
+            let game = cfg.find(&name).with_context(|| format!("no game called {name}"))?;
+            let n = vault::prune(&cfg.backup_root(), &game.name, keep)?;
+            println!("Deleted {n} old backup(s) of {}", game.name);
+        }
+        Cmd::SetDir { path, move_old } => change_backup_dir(&mut cfg, &path, move_old)?,
+        Cmd::Auto { cmd } => match cmd {
+            AutoCmd::On { hours } => set_auto(&mut cfg, hours.max(1))?,
+            AutoCmd::Off => set_auto(&mut cfg, 0)?,
+            AutoCmd::Run => run_auto_mode(true),
+            AutoCmd::Status => {
+                if cfg.auto_hours > 0 {
+                    println!("On: every {} hours, into {}", cfg.auto_hours, cfg.backup_root().display());
+                } else {
+                    println!("Off");
+                }
+                println!("Last run: {}", last_auto_run().unwrap_or_else(|| "never".into()));
+            }
+        },
+        Cmd::SetKeep { n } => {
+            cfg.keep = n;
+            cfg.save()?;
+            println!("Keep: {}", if n == 0 { "all backups".into() } else { format!("newest {n} per game") });
+        }
+        Cmd::AddRoot { path } => add_root(&mut cfg, &path)?,
+        Cmd::Watch { cmd } => match cmd {
+            WatchCmd::On => helper::set_watch(&mut cfg, true)?,
+            WatchCmd::Off => helper::set_watch(&mut cfg, false)?,
+            WatchCmd::Run => {
+                if !cfg.watch {
+                    cfg.watch = true;
+                    cfg.save()?;
+                }
+                let on_event = |e: watch::Event| match e {
+                    watch::Event::Started(g) => println!("{g} started"),
+                    watch::Event::BackedUp(g) => println!("{g} closed: backed up"),
+                    watch::Event::Unchanged(g) => println!("{g} closed: saves didn't change"),
+                    watch::Event::Failed(g, e) => println!("{g} closed: backup FAILED: {e}"),
+                };
+                watch::watch_loop(&|| false, &on_event)?;
+            }
+            WatchCmd::Status => {
+                println!("Back up when a game closes: {}", if cfg.watch { "on" } else { "off" });
+                println!("Helper running: {}", if helper::is_running() { "yes" } else { "no" });
+                println!("Starts with Windows: {}", if helper::autostart_on() { "yes" } else { "no" });
+                let marks = watch::game_marks(&cfg, &mut ctx);
+                println!("Games it can see start and stop: {} of {}", marks.len(), cfg.games.len());
+                for (n, m) in &marks {
+                    println!("  {n}: {}", m.display());
+                }
+            }
+        },
+        Cmd::SetExe { name, exe } => set_exe(&mut cfg, &name, &exe)?,
+        Cmd::SetPlain { on } => {
+            cfg.plain_zips = on;
+            cfg.save()?;
+            println!("{}", if on { "New backups are full zip files." } else { "New backups only store files that changed." });
+        }
+        Cmd::Running => {
+            let marks = watch::game_marks(&cfg, &mut ctx);
+            let r = watch::running_games(&marks);
+            if r.is_empty() {
+                println!("None of your games are running.");
+            }
+            for g in r {
+                println!("  {g}");
+            }
+        }
+    }
+    Ok(())
+}
+
