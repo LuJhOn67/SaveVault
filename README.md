@@ -161,7 +161,7 @@ Game names: `EldenRing`, `Nightreign`, `DarkSoulsIII`, `DarkSoulsII`, `Sekiro`, 
 Double-click `SaveVault.exe` for the window (built with [Slint](https://slint.dev)). `savevault-cli.exe` is the same thing from a terminal (no arguments = text menu):
 
 ```
-savevault detect                            # every installed game with saves (database of 20,000+ games)
+savevault detect                            # every installed game with saves (database of 50,000+ games)
 savevault detect --add                      # ...and add them all
 savevault add "Silent Hill 2"               # any game by name, from the database
 savevault db search "silent hill"
@@ -197,7 +197,7 @@ savevault hotkey true                       # Ctrl+Shift+F5 backs up the game yo
 ```
 
 ## Game database
-Save locations for 20,000+ games come from the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), built from [PCGamingWiki](https://www.pcgamingwiki.com/). It is downloaded on first use (about 18 MB) and kept as `games-db.json` next to the config. Database games are looked up fresh at every backup, can save in several places at once, and registry saves are included (as .reg files). Saves inside a game's install folder follow the game if it was reinstalled somewhere else.
+Save locations for 50,000+ games come from the [Ludusavi manifest](https://github.com/mtkennerly/ludusavi-manifest), built from [PCGamingWiki](https://www.pcgamingwiki.com/). Steam games it has no save folder for are looked up in Steam's own cloud-save folder (`Steam\userdata\<user>\<appid>\remote`). It is downloaded on first use (about 18 MB) and kept as `games-db.json` next to the config. Database games are looked up fresh at every backup, can save in several places at once, and registry saves are included (as .reg files). Saves inside a game's install folder follow the game if it was reinstalled somewhere else.
 
 ## Smaller, faster backups (snapshots)
 New backups are snapshots (`.svb`): a small list of every save file and its hash. File contents are stored once in `<game>\data\` (gzip) and shared by all snapshots of that game, so a file that didn't change takes no space and isn't read again. Deleting or pruning backups also removes stored files nothing uses anymore. Export always writes a normal `.zip`. Old `.zip` backups keep working. Turn it off in Settings (or `set-plain true`) to get a full zip every time.

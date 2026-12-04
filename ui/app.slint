@@ -834,7 +834,7 @@ export component AppWindow inherits Window {
         panel-width: 680px;
         panel-height: 560px;
         Muted {
-            text: root.detecting ? L.t("Looking through 20,000+ games...", "دا أدوّر بأكثر من 20,000 لعبة...")
+            text: root.detecting ? L.t("Looking through 50,000+ games...", "دا أدوّر بأكثر من 50,000 لعبة...")
                 : (root.detected.length == 0 ? L.t("No games from the database were found.", "ما لكيت ولا لعبة من قاعدة البيانات.")
                 : L.t("Tick the games you want, then press Add.", "أشّر على الألعاب اللي تريدها، وبعدين دوس ضيف."));
         }
@@ -903,8 +903,8 @@ export component AppWindow inherits Window {
             init => { self.focus(); }
         }
         Muted {
-            text: L.t("20,000+ games. Click one to add it. Games that aren't installed can still be added.",
-                      "أكثر من 20,000 لعبة. دوس على وحدة حتى تضيفها. تكدر تضيف حتى الألعاب اللي مو منصّبة.");
+            text: L.t("50,000+ games. Click one to add it. Games that aren't installed can still be added.",
+                      "أكثر من 50,000 لعبة. دوس على وحدة حتى تضيفها. تكدر تضيف حتى الألعاب اللي مو منصّبة.");
             wrap: word-wrap;
         }
         ListView {

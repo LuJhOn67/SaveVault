@@ -68,7 +68,7 @@ pub fn run() -> Result<()> {
         println!("  1) Back up a game");
         println!("  2) Back up ALL my games");
         println!("  3) Restore a backup");
-        println!("  4) Find my installed games (database of 20,000+ games)");
+        println!("  4) Find my installed games (database of 50,000+ games)");
         println!("  5) Add a game by name (e.g. Silent Hill 2)");
         println!("  6) Add a game by folder (type or drag its save folder)");
         println!("  7) Guess other save folders (games not in the database)");

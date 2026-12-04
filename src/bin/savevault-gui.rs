@@ -105,8 +105,8 @@ fn db_info() -> String {
         Ok(t) => {
             let when = Local::from(t).format("%Y-%m-%d %H:%M");
             tr!(
-                "Downloaded {when}. Save locations of 20,000+ games, from PCGamingWiki via Ludusavi.",
-                "نزلت {when}. أماكن سيفات أكثر من 20,000 لعبة، من PCGamingWiki عن طريق Ludusavi."
+                "Downloaded {when}. Save locations of 50,000+ games, from PCGamingWiki via Ludusavi.",
+                "نزلت {when}. أماكن سيفات أكثر من 50,000 لعبة، من PCGamingWiki عن طريق Ludusavi."
             )
         }
         Err(_) => tr!("Not downloaded yet.", "ما نزلت بعد."),

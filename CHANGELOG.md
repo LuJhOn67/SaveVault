@@ -3,10 +3,12 @@
 ## 2026-12-04
 
 ### بالعربي
+- **داتا بيس أكبر: أكثر من 51,000 لعبة (چانت 22,700).** ألعاب ستيم اللي ما إلها مكان سيف بـ PCGamingWiki صارت تنلكه من مجلد سيفات الكلاود مال ستيم. والبحث عن ألعابك صار أسرع (تقريباً 0.2 ثانية بدل 1.5).
 - **نسخة لينكس:** نفس النافذة ونفس سطر الأوامر. تلكه ألعاب ستيم اللي تشتغل بـ Proton داخل مجلد Proton مالها، وألعاب اللينكس الأصلية. المساعد والزر السريع والباكاب كل كم ساعة وكلمة السر بعدها للويندوز بس (مخفية باللينكس).
 - **زر "الأمل الأخير":** قبل ما تنصّب ويندوز جديد. يسوي باكاب لكل الألعاب، وإذا الباكابات على قرص الويندوز ينقلها للقرص اللي تختاره، وينسخ SaveVault نفسه وياه ألعابك وإعداداتك لهناك. بعد التنصيب تفتحه من هناك وتدوس "ريستور للكل".
 
 ### English
+- **Bigger game database: 51,000+ games (was 22,700).** Steam games PCGamingWiki has no save folder for are now found through Steam's own cloud-save folder. Finding your games is also faster (about 0.2 s instead of 1.5 s).
 - **Linux version:** same window and command line. Finds Steam games played through Proton inside their Proton folder, and native Linux games. The helper, quick key, automatic backups every few hours and the password are Windows-only for now (hidden on Linux).
 - **"Last hope" button:** for before you reinstall Windows. Backs up every game, moves the backups off the Windows drive if they're on it, and copies SaveVault itself with your games and settings to the drive you pick. After the reinstall, open it from there and press "Restore all".
 

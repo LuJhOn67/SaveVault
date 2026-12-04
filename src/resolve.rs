@@ -139,13 +139,25 @@ impl Env {
         set
     }
 
-    /// Cheap check before globbing: the first folder after `base` must exist.
+    /// Cheap check before globbing: the first few folders after `base` must exist.
+    /// Only the first one off Windows: the glob ignores case, but a case-sensitive disk can't open
+    /// `dir.join(name)` with the database's spelling.
     fn first_ok(&self, base: &Path, rest: &str) -> bool {
-        let first = rest.trim_start_matches(['/', '\\']).split(['/', '\\']).next().unwrap_or("");
-        if first.is_empty() || first.contains(['*', '?', '[']) {
+        let depth = if cfg!(windows) { 3 } else { 1 };
+        let segs: Vec<&str> = rest.trim_start_matches(['/', '\\']).split(['/', '\\']).take(depth).collect();
+        self.folders_ok(base, &segs)
+    }
+
+    fn folders_ok(&self, dir: &Path, segs: &[&str]) -> bool {
+        let Some((s, more)) = segs.split_first() else { return true };
+        // A lone `*` (e.g. Steam's userdata\<user>) tries each child.
+        if *s == "*" && !more.is_empty() {
+            return self.children(dir).iter().any(|k| self.folders_ok(&dir.join(k), more));
+        }
+        if s.is_empty() || s.contains(['*', '?', '[']) {
             return true;
         }
-        self.children(base).contains(&first.to_lowercase())
+        self.children(dir).contains(&s.to_lowercase()) && self.folders_ok(&dir.join(s), more)
     }
 
     pub fn install_dirs(g: &DbGame) -> Vec<String> {

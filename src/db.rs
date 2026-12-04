@@ -88,7 +88,8 @@ pub fn parse_manifest(text: &str) -> Result<Db> {
             db.aliases.push((name, target));
             continue;
         }
-        let files: Vec<String> = g
+        let steam = g.steam.and_then(|s| s.id);
+        let mut files: Vec<String> = g
             .files
             .iter()
             .filter(|(p, e)| wanted(e) && (cfg!(target_os = "linux") || (!p.contains("<xdg") && !p.starts_with("<home>/."))))
@@ -96,17 +97,29 @@ pub fn parse_manifest(text: &str) -> Result<Db> {
             .collect();
         let registry: Vec<String> = g.registry.iter().filter(|(_, e)| wanted(e)).map(|(k, _)| k.clone()).collect();
         if files.is_empty() && registry.is_empty() {
-            continue;
+            // No known save folder: Steam keeps a local copy of the game's cloud saves here, if it has any.
+            let Some(id) = steam else { continue };
+            files.push(format!("<root>/userdata/<storeUserId>/{id}/remote"));
         }
         db.games.push(DbGame {
             name,
             files,
             registry,
             install_dirs: g.install_dir.into_keys().collect(),
-            steam: g.steam.and_then(|s| s.id),
+            steam,
         });
     }
     Ok(db)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn steam_game_without_paths_gets_cloud_folder() {
+        let db = super::parse_manifest("A:\n  steam:\n    id: 42\nB:\n  files:\n    <winAppData>/B/save: {}\n  steam:\n    id: 7\nC: {}\n").unwrap();
+        let files: Vec<_> = db.games.iter().map(|g| (g.name.as_str(), g.files.clone())).collect();
+        assert_eq!(files, [("A", vec!["<root>/userdata/<storeUserId>/42/remote".to_string()]), ("B", vec!["<winAppData>/B/save".to_string()])]);
+    }
 }
 
 pub fn location() -> PathBuf {
