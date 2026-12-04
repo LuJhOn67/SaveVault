@@ -9,6 +9,10 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to (re)attach the files to, e.g. v1.1 (empty = just build)
+        required: false
 
 permissions:
   contents: read
@@ -18,12 +22,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        # Oldest Ubuntu still offered: the Linux build only runs where glibc is at least as new as here.
+        os: [windows-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     env:
-      TAG: ${{ github.event.release.tag_name || 'dev' }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag || 'dev' }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }} # a manual re-attach builds that release's code; empty = the usual ref
       # Third-party actions pinned to a commit, so a changed tag can't run new code here.
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -63,7 +70,7 @@ jobs:
 
   # Only this job can write, and it runs no third-party code.
   release:
-    if: github.event_name == 'release'
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.tag != '')
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -75,5 +82,5 @@ jobs:
       - name: Attach to the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.event.release.tag_name }}
+          TAG: ${{ github.event.release.tag_name || inputs.tag }}
         run: gh release upload "$TAG" SaveVault-*.zip SaveVault-*.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
