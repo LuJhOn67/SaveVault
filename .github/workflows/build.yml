@@ -1,5 +1,5 @@
 # Builds and tests Windows + Linux on every push. When a release is published,
-# the built files are attached to it (SaveVault-<tag>.zip, SaveVault-<tag>-linux-x86_64.tar.gz).
+# a separate job attaches the built files to it (SaveVault-<tag>.zip, SaveVault-<tag>-linux-x86_64.tar.gz).
 name: Build
 
 on:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write # only used to attach files to a release
+  contents: read
 
 jobs:
   build:
@@ -24,8 +24,9 @@ jobs:
       TAG: ${{ github.event.release.tag_name || 'dev' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      # Third-party actions pinned to a commit, so a changed tag can't run new code here.
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Linux libraries for the window
         if: runner.os == 'Linux'
@@ -60,12 +61,19 @@ jobs:
             SaveVault-*.zip
             SaveVault-*.tar.gz
 
+  # Only this job can write, and it runs no third-party code.
+  release:
+    if: github.event_name == 'release'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
       - name: Attach to the release
-        if: github.event_name == 'release'
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        # Each runner made only one of the two files.
-        run: |
-          shopt -s nullglob
-          gh release upload "$TAG" SaveVault-*.zip SaveVault-*.tar.gz --clobber
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" SaveVault-*.zip SaveVault-*.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
