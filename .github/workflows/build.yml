@@ -1,0 +1,71 @@
+# Builds and tests Windows + Linux on every push. When a release is published,
+# the built files are attached to it (SaveVault-<tag>.zip, SaveVault-<tag>-linux-x86_64.tar.gz).
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write # only used to attach files to a release
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      TAG: ${{ github.event.release.tag_name || 'dev' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Linux libraries for the window
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libxkbcommon-dev libwayland-dev
+
+      - run: cargo test --release --lib
+      - run: cargo build --release
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory pkg | Out-Null
+          Copy-Item target/release/savevault-gui.exe pkg/SaveVault.exe
+          Copy-Item target/release/savevault.exe pkg/savevault-cli.exe
+          Compress-Archive pkg/* "SaveVault-$env:TAG.zip"
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          d=SaveVault-linux-x86_64
+          mkdir "$d"
+          cp target/release/savevault-gui "$d/SaveVault"
+          cp target/release/savevault "$d/savevault-cli"
+          cp ui/icon.png "$d/"
+          tar -czf "SaveVault-$TAG-linux-x86_64.tar.gz" "$d"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SaveVault-${{ runner.os }}
+          path: |
+            SaveVault-*.zip
+            SaveVault-*.tar.gz
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Each runner made only one of the two files.
+        run: |
+          shopt -s nullglob
+          gh release upload "$TAG" SaveVault-*.zip SaveVault-*.tar.gz --clobber

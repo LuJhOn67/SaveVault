@@ -256,3 +256,5 @@ Settings: `%APPDATA%\SaveVault\config.toml`. Backups: `Documents\SaveVault Backu
 `cargo build --release` → `target\release\savevault-gui.exe` (window) and `target\release\savevault.exe` (command line). Copy them to `SaveVault.exe` and `savevault-cli.exe`.
 
 Linux (e.g. Ubuntu, or WSL): install Rust and `libfontconfig1-dev libxkbcommon-dev libwayland-dev`, then the same `cargo build --release` gives `target/release/savevault-gui` and `target/release/savevault`.
+
+GitHub Actions (`.github/workflows/build.yml`) builds and tests both on every push, and attaches the Windows zip and the Linux tar.gz to each published release.
