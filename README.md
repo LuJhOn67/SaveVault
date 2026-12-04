@@ -41,6 +41,7 @@ Back up game saves to zip files, move them anywhere, and restore them to where t
 - **"افحص"** لباكاب واحد، **"افحص الكل"** لكل باكابات اللعبة، أو الإعدادات ← **"افحص كل الألعاب"**.
 
 **8. حاسبة جديدة أو ويندوز جديد**
+- **قبل** ما تنصّب الويندوز دوس **"الأمل الأخير"** واختار مجلد على قرص غير C:. يسوي باكاب لكل الألعاب، وإذا الباكابات على C: ينقلها لهناك، وينسخ SaveVault نفسه وياه إعداداتك. بعد التنصيب افتح `SaveVault.exe` من ذاك المجلد ودوس **"ريستور للكل"**.
 - نصّب SaveVault، واختار نفس مجلد الباكابات (أو فلاشة النسخة الثانية واستورد منها بـ **"استورد zip"**).
 - دوس **"ريستور للكل"**: كل لعبة يرجعلها أحدث باكاب بمكانها.
 
@@ -116,6 +117,7 @@ python souls_steamid.py swap "D:\Saves\ER0000.sl2"
 - **Check** for one backup, **Check all** for a game, or Settings → **Check all games**.
 
 **8. New PC or fresh Windows**
+- **Before** reinstalling Windows press **Last hope** and pick a folder on a drive other than C:. It backs up every game, moves the backups there if they're on C:, and copies SaveVault itself with your settings. After the reinstall, open `SaveVault.exe` from that folder and press **Restore all**.
 - Install SaveVault and choose the same backups folder (or import from the second copy with **Import .zip**).
 - Press **Restore all**: every game gets its newest backup back where it reads it.
 
@@ -190,6 +192,7 @@ savevault compare NieR 1                    # ...or between the newest and the s
 savevault mirror E:\SaveCopies --password "..."   # second copy of every new backup, locked
 savevault mirror-all                        # copy the backups that aren't there yet
 savevault mirror off
+savevault last-hope D:\                     # before reinstalling Windows: back up all + copy SaveVault to D:\SaveVault
 savevault hotkey true                       # Ctrl+Shift+F5 backs up the game you're playing
 ```
 
@@ -228,6 +231,13 @@ Settings → "Ctrl+Shift+F5 backs up the game I'm playing" (`hotkey true`). The 
 ## Grid view
 The "Grid" button above My games shows the games as tall Steam library pictures (`library_600x900.jpg`, cached in `covers\` as `<id>p.jpg`). Games without one show the wide picture or a letter. The choice is remembered.
 
+## Linux
+`SaveVault-linux-x86_64.tar.gz` has the same window (`SaveVault`) and command line (`savevault-cli`). Unpack it and run `./SaveVault`. Steam is found in `~/.steam/steam`, `~/.local/share/Steam` or the Flatpak folder, with all its libraries. Windows games played through Proton are found inside their Proton prefix (`steamapps/compatdata/<id>/pfx`), and native Linux games through their Linux save folders (`~/.local/share`, `~/.config`). Settings: `~/.config/SaveVault/config.toml`. Backups, snapshots, check, compare, second copy, restore all and last hope work the same.
+
+Windows only for now: the helper (backup when a game closes, Ctrl+Shift+F5), automatic backups every few hours, the second-copy password, and registry saves. Those options are hidden on Linux. A backup made on Windows can be opened on Linux with "Extract to folder"; restoring it straight into a Proton game isn't supported yet.
+
+بالعربي: نسخة لينكس بنفس النافذة. تلكه ألعاب ستيم اللي تشتغل بـ Proton وألعاب اللينكس الأصلية. المساعد والزر السريع والباكاب كل كم ساعة وكلمة السر بعدها للويندوز بس.
+
 ## Restore all
 "Restore all" (`restore --all`) puts every game's newest backup back where the game reads it. "before-restore" safety copies are never picked. Games that have backups in the folder but aren't in the list (new PC, fresh Windows) are added first.
 
@@ -244,3 +254,5 @@ Settings: `%APPDATA%\SaveVault\config.toml`. Backups: `Documents\SaveVault Backu
 
 ## Build
 `cargo build --release` → `target\release\savevault-gui.exe` (window) and `target\release\savevault.exe` (command line). Copy them to `SaveVault.exe` and `savevault-cli.exe`.
+
+Linux (e.g. Ubuntu, or WSL): install Rust and `libfontconfig1-dev libxkbcommon-dev libwayland-dev`, then the same `cargo build --release` gives `target/release/savevault-gui` and `target/release/savevault`.

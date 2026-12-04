@@ -66,7 +66,7 @@ pub fn online_only(name: &str, steam: Option<u64>) -> Option<bool> {
 }
 
 fn ask_steam(id: u64) -> Option<bool> {
-    let mut cmd = Command::new("curl.exe");
+    let mut cmd = Command::new(crate::CURL);
     cmd.args(["-fsSL", "--max-time", "15"])
         .arg(format!("https://store.steampowered.com/api/appdetails?appids={id}&filters=categories"));
     #[cfg(windows)]

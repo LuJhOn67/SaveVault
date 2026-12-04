@@ -44,8 +44,10 @@ pub fn root(token: &str) -> Option<PathBuf> {
     roots().iter().find(|(t, _)| *t == token).map(|(_, p)| p.clone())
 }
 
+/// Both separators become this system's, so `{APPDATA}\X` from Windows works on Linux too.
 fn norm(s: &str) -> String {
-    s.replace('/', "\\").trim_end_matches('\\').to_string()
+    let sep = std::path::MAIN_SEPARATOR;
+    s.replace(['/', '\\'], &sep.to_string()).trim_end_matches(sep).to_string()
 }
 
 /// `C:\Users\Me\AppData\Roaming\Game` -> `{APPDATA}\Game`
@@ -57,7 +59,7 @@ pub fn tokenize(p: &Path) -> String {
             continue;
         }
         let (head, tail) = s.split_at(r.len());
-        if head.to_lowercase() == r.to_lowercase() && (tail.is_empty() || tail.starts_with('\\')) {
+        if head.to_lowercase() == r.to_lowercase() && (tail.is_empty() || tail.starts_with(std::path::MAIN_SEPARATOR)) {
             return format!("{{{tok}}}{tail}");
         }
     }
@@ -98,6 +100,9 @@ pub fn expand(s: &str) -> PathBuf {
         }
     }
     out.push_str(rest);
+    if !cfg!(windows) {
+        out = norm(&out);
+    }
     if let Some(r) = out.strip_prefix("~") {
         if let Some(h) = dirs::home_dir() {
             return PathBuf::from(format!("{}{}", h.display(), r));

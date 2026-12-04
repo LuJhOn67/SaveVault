@@ -54,24 +54,35 @@ impl Env {
     pub fn new(extra_roots: &[PathBuf]) -> Env {
         let home = dirs::home_dir().unwrap_or_default();
         let mut vars = Vec::new();
+        // Linux: native games use the XDG folders; Windows games get their Proton prefix per game (see `proton_vars`).
+        #[cfg(not(windows))]
+        for (n, p) in [("xdgData", dirs::data_dir()), ("xdgConfig", dirs::config_dir())] {
+            if let Some(p) = p {
+                vars.push((n, p));
+            }
+        }
+        #[cfg(windows)]
         if let Some(p) = dirs::data_dir() {
             vars.push(("winAppData", p));
         }
-        if let Some(p) = dirs::data_local_dir() {
-            vars.push(("winLocalAppData", p));
-        }
-        vars.push(("winLocalAppDataLow", home.join("AppData").join("LocalLow")));
-        if let Some(p) = dirs::document_dir() {
-            vars.push(("winDocuments", p));
-        }
-        if let Some(p) = env_dir("PUBLIC") {
-            vars.push(("winPublic", p));
-        }
-        if let Some(p) = env_dir("PROGRAMDATA") {
-            vars.push(("winProgramData", p));
-        }
-        if let Some(p) = env_dir("WINDIR") {
-            vars.push(("winDir", p));
+        #[cfg(windows)]
+        {
+            if let Some(p) = dirs::data_local_dir() {
+                vars.push(("winLocalAppData", p));
+            }
+            vars.push(("winLocalAppDataLow", home.join("AppData").join("LocalLow")));
+            if let Some(p) = dirs::document_dir() {
+                vars.push(("winDocuments", p));
+            }
+            if let Some(p) = env_dir("PUBLIC") {
+                vars.push(("winPublic", p));
+            }
+            if let Some(p) = env_dir("PROGRAMDATA") {
+                vars.push(("winProgramData", p));
+            }
+            if let Some(p) = env_dir("WINDIR") {
+                vars.push(("winDir", p));
+            }
         }
         vars.push(("home", home.clone()));
 
@@ -151,8 +162,36 @@ impl Env {
         })
     }
 
+    /// Linux: the Windows folders inside a Steam game's Proton prefix, in every library that has one.
+    fn proton_vars(&self, steam: Option<u64>) -> Vec<(&'static str, PathBuf)> {
+        let mut v = Vec::new();
+        let Some(id) = steam else { return v };
+        if cfg!(windows) {
+            return v;
+        }
+        for r in self.roots.iter().filter(|r| r.steam) {
+            let c = r.path.join("steamapps").join("compatdata").join(id.to_string()).join("pfx").join("drive_c");
+            if !c.is_dir() {
+                continue;
+            }
+            let u = c.join("users").join("steamuser");
+            v.extend([
+                ("winAppData", u.join("AppData").join("Roaming")),
+                ("winLocalAppData", u.join("AppData").join("Local")),
+                ("winLocalAppDataLow", u.join("AppData").join("LocalLow")),
+                ("winDocuments", u.join("Documents")),
+                ("winDocuments", u.join("My Documents")), // older Proton
+                ("winPublic", c.join("users").join("Public")),
+                ("winProgramData", c.join("ProgramData")),
+                ("winDir", c.join("windows")),
+                ("home", u.clone()),
+            ]);
+        }
+        v
+    }
+
     /// Glob patterns for one template, each with the install folder it came from (for `<base>`).
-    fn patterns(&self, template: &str, dirs: &[String]) -> Vec<(String, Option<PathBuf>)> {
+    fn patterns(&self, template: &str, dirs: &[String], proton: &[(&'static str, PathBuf)]) -> Vec<(String, Option<PathBuf>)> {
         let t = template
             .replace("<storeUserId>", "*")
             .replace("<osUserName>", &Pattern::escape(&self.user));
@@ -197,7 +236,7 @@ impl Env {
                 }
             }
             _ => {
-                if let Some((_, base)) = self.vars.iter().find(|(n, _)| *n == ph) {
+                for (_, base) in self.vars.iter().chain(proton).filter(|(n, _)| *n == ph) {
                     for (rest, _) in &variants {
                         if self.first_ok(base, rest) {
                             out.push((format!("{}{}", esc(base), rest), None));
@@ -213,13 +252,14 @@ impl Env {
     /// Everything of this game's saves that exists on this PC.
     pub fn resolve(&self, g: &DbGame) -> Sources {
         let dirs = Self::install_dirs(g);
+        let proton = self.proton_vars(g.steam);
         let mut found: Vec<Source> = Vec::new();
         for t in &g.files {
-            for (pat, base) in self.patterns(t, &dirs) {
+            for (pat, base) in self.patterns(t, &dirs, &proton) {
                 let Ok(it) = glob_with(&pat, OPTS) else { continue };
                 for p in it.flatten() {
-                    let p = PathBuf::from(p.to_string_lossy().replace('/', "\\"));
-                    if self.is_protected(&p) {
+                    let p = if cfg!(windows) { PathBuf::from(p.to_string_lossy().replace('/', "\\")) } else { p };
+                    if self.is_protected(&p) || proton.iter().any(|(_, b)| key(b) == key(&p)) {
                         continue;
                     }
                     if let Some(b) = &base {

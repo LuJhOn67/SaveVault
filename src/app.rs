@@ -616,6 +616,10 @@ fn xml_escape(s: &str) -> String {
 /// Turns automatic backups on (every `hours`) or off (0), through Windows Task Scheduler.
 pub fn set_auto(cfg: &mut Config, hours: u32) -> Result<()> {
     use std::process::{Command, Stdio};
+    // shortcut: Task Scheduler only; a systemd user timer would do this on Linux.
+    if !cfg!(windows) && hours > 0 {
+        bail!("automatic backups every few hours only work on Windows for now");
+    }
     if hours == 0 {
         let _ = Command::new("schtasks")
             .args(["/Delete", "/TN", TASK_NAME, "/F"])
@@ -695,6 +699,7 @@ pub fn set_auto(cfg: &mut Config, hours: u32) -> Result<()> {
 
 // ------------------------------------------------ backup location
 
+#[cfg(windows)]
 fn drive_of(p: &Path) -> Option<String> {
     let s = p.to_string_lossy();
     let mut c = s.chars();
@@ -704,23 +709,47 @@ fn drive_of(p: &Path) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 pub fn system_drive() -> String {
     std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into()).to_uppercase()
 }
 
+/// True when `p` is on the system drive (Windows: the Windows drive; Linux: the disk holding `/`).
+pub fn on_system_drive(p: &Path) -> bool {
+    #[cfg(windows)]
+    return drive_of(p).is_none_or(|d| d == system_drive());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        // The folder may not exist yet: look at the nearest part that does.
+        let dev = |p: &Path| p.ancestors().find_map(|a| std::fs::metadata(a).ok()).map(|m| m.dev());
+        dev(p).is_none_or(|d| Some(d) == dev(Path::new("/")))
+    }
+}
+
 /// True when backups sit on the Windows drive, next to the saves they protect.
 pub fn backups_on_system_drive(cfg: &Config) -> bool {
-    drive_of(&cfg.backup_root()).is_none_or(|d| d == system_drive())
+    on_system_drive(&cfg.backup_root())
 }
 
 /// Suggested backup folders on the other drives.
 pub fn other_drive_folders() -> Vec<String> {
-    let sys = system_drive();
-    (b'D'..=b'Z')
-        .map(|c| format!("{}:", c as char))
-        .filter(|d| *d != sys && Path::new(&format!("{d}\\")).exists())
-        .map(|d| format!("{d}\\SaveVault Backups"))
-        .collect()
+    #[cfg(windows)]
+    let drives: Vec<PathBuf> = {
+        let sys = system_drive();
+        (b'D'..=b'Z').map(|c| format!("{}:", c as char)).filter(|d| *d != sys).map(|d| PathBuf::from(format!("{d}\\"))).collect()
+    };
+    // Linux: disks mounted where desktops put them.
+    #[cfg(unix)]
+    let drives: Vec<PathBuf> = {
+        let user = std::env::var("USER").unwrap_or_default();
+        [format!("/media/{user}"), format!("/run/media/{user}"), "/mnt".into()]
+            .iter()
+            .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()))
+            .filter(|p| !on_system_drive(p))
+            .collect()
+    };
+    drives.into_iter().filter(|d| d.exists()).map(|d| d.join("SaveVault Backups").display().to_string()).collect()
 }
 
 /// Changes the backups folder and moves the backups that were in the old one.
@@ -739,6 +768,66 @@ pub fn change_backup_dir(cfg: &mut Config, path: &str, move_old: bool) -> Result
         say!("Automatic backups now go to {}", new.display());
     }
     Ok(())
+}
+
+/// "Last hope", e.g. before reinstalling Windows: backs up every game, moves the backups off the
+/// Windows drive if they're on it, and copies SaveVault itself (portable, with these settings) to
+/// `<dest>\SaveVault`. Returns that folder.
+pub fn last_hope(cfg: &mut Config, ctx: &mut Ctx, dest: &Path) -> Result<PathBuf> {
+    if on_system_drive(dest) {
+        bail!("pick a folder on another drive, not the system drive");
+    }
+    let (mut ok, mut bad) = (0, 0);
+    for g in cfg.games.clone() {
+        match backup_one(cfg, ctx, &g.name, None, None) {
+            Ok(()) => ok += 1,
+            Err(e) => {
+                say!("{}: FAILED: {e:#}", g.name);
+                bad += 1;
+            }
+        }
+    }
+    say!("{}", crate::tr!("Backed up {ok} game(s), {bad} failed", "انسوّى باكاب لـ {ok} لعبة، {bad} فشلت"));
+    if backups_on_system_drive(cfg) {
+        change_backup_dir(cfg, &dest.join("SaveVault Backups").display().to_string(), true)?;
+    }
+    let app = dest.join("SaveVault");
+    std::fs::create_dir_all(&app).with_context(|| format!("can't create {}", app.display()))?;
+    let me = std::env::current_exe()?;
+    // Already running from that copy (Last hope again after a reinstall): it can't copy itself onto itself.
+    let same = std::fs::canonicalize(&app).ok() == me.parent().and_then(|p| std::fs::canonicalize(p).ok());
+    let copy = |from: &Path, name: &str| -> Result<()> {
+        if same {
+            return Ok(());
+        }
+        std::fs::copy(from, app.join(name)).with_context(|| format!("can't copy {} to {}", from.display(), app.display()))?;
+        Ok(())
+    };
+    // Whichever exe runs this (window or command line), the copy's window is SaveVault(.exe).
+    let (gui_name, cli_name) = (format!("SaveVault{}", std::env::consts::EXE_SUFFIX), format!("savevault-cli{}", std::env::consts::EXE_SUFFIX));
+    let gui = me.with_file_name(&gui_name);
+    copy(if gui.exists() { &gui } else { &me }, &gui_name)?;
+    let cli = me.with_file_name(&cli_name);
+    if cli.exists() {
+        copy(&cli, &cli_name)?;
+    }
+    if db::location().exists() {
+        copy(&db::location(), "games-db.json")?;
+    }
+    // savevault.toml next to the exe = portable mode with the same games and backups folder.
+    std::fs::write(app.join("savevault.toml"), toml::to_string_pretty(&*cfg)?)?;
+    if !cfg.mirror_key.is_empty() {
+        say!("{}", crate::tr!(
+            "Note: on a new Windows the second-copy password has to be typed again (Settings > Second copy).",
+            "ملاحظة: بالويندوز الجديد لازم تكتب كلمة سر النسخة الثانية مرة ثانية (الإعدادات ← النسخة الثانية)."
+        ));
+    }
+    say!("{}", crate::tr!(
+        "Last hope done: SaveVault is in {}. After reinstalling Windows, open SaveVault.exe from there and press Restore all.",
+        "خلص الأمل الأخير: SaveVault صار بـ {}. بعد ما تنصّب الويندوز، افتح SaveVault.exe من هناك ودوس ريستور للكل.",
+        app.display()
+    ));
+    Ok(app)
 }
 
 pub fn set_dir(cfg: &mut Config, path: &str) -> Result<()> {

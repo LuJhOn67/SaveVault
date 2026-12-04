@@ -111,7 +111,7 @@ impl Config {
         if pw.is_empty() {
             self.mirror_key.clear();
         } else {
-            let locked = dpapi(pw.as_bytes(), true).context("Windows couldn't protect the password")?;
+            let locked = dpapi(pw.as_bytes(), true).context("couldn't protect the password (the lock needs Windows)")?;
             self.mirror_key = locked.iter().map(|b| format!("{b:02x}")).collect();
         }
         crate::vault::set_password(self.password());
@@ -171,4 +171,10 @@ fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     let v = unsafe { std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec() };
     unsafe { LocalFree(out.pbData as _) };
     Some(v)
+}
+
+/// shortcut: no safe password store off Windows yet, so the lock is Windows-only; use the Secret Service if Linux users want it.
+#[cfg(not(windows))]
+fn dpapi(_data: &[u8], _protect: bool) -> Option<Vec<u8>> {
+    None
 }

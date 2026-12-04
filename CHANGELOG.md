@@ -1,5 +1,15 @@
 # SaveVault changelog
 
+## 2026-12-04
+
+### بالعربي
+- **نسخة لينكس:** نفس النافذة ونفس سطر الأوامر. تلكه ألعاب ستيم اللي تشتغل بـ Proton داخل مجلد Proton مالها، وألعاب اللينكس الأصلية. المساعد والزر السريع والباكاب كل كم ساعة وكلمة السر بعدها للويندوز بس (مخفية باللينكس).
+- **زر "الأمل الأخير":** قبل ما تنصّب ويندوز جديد. يسوي باكاب لكل الألعاب، وإذا الباكابات على قرص الويندوز ينقلها للقرص اللي تختاره، وينسخ SaveVault نفسه وياه ألعابك وإعداداتك لهناك. بعد التنصيب تفتحه من هناك وتدوس "ريستور للكل".
+
+### English
+- **Linux version:** same window and command line. Finds Steam games played through Proton inside their Proton folder, and native Linux games. The helper, quick key, automatic backups every few hours and the password are Windows-only for now (hidden on Linux).
+- **"Last hope" button:** for before you reinstall Windows. Backs up every game, moves the backups off the Windows drive if they're on it, and copies SaveVault itself with your games and settings to the drive you pick. After the reinstall, open it from there and press "Restore all".
+
 ## 2026-12-03: second update
 
 ### بالعربي

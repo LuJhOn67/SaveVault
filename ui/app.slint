@@ -275,6 +275,8 @@ export component AppWindow inherits Window {
     in property <string> restore-all-text;
     in property <string> restore-all-running;
     in-out property <bool> grid-view;
+    // The helper (after-play backups, quick key), scheduled backups and the password lock are Windows-only for now.
+    in property <bool> on-windows: true;
     in-out property <bool> hotkey-on;
     in property <string> mirror-dir;
     in property <bool> mirror-locked;
@@ -320,6 +322,7 @@ export component AppWindow inherits Window {
     callback ask-restore-all();
     callback do-restore-all();
     callback set-grid(bool);
+    callback last-hope();
     callback set-hotkey(bool);
     callback choose-mirror();
     callback mirror-off();
@@ -374,6 +377,11 @@ export component AppWindow inherits Window {
                 clicked => { root.ask-restore-all(); }
             }
             Button {
+                text: L.t("Last hope", "الأمل الأخير");
+                enabled: !root.busy && root.game-count > 0;
+                clicked => { root.last-hope(); }
+            }
+            Button {
                 text: L.t("Settings", "الإعدادات");
                 clicked => { root.dialog = "settings"; }
             }
@@ -411,6 +419,9 @@ export component AppWindow inherits Window {
                 padding-left: 12px;
                 padding-right: 12px;
                 spacing: 10px;
+                if root.on-windows: HorizontalLayout {
+                spacing: 10px;
+                horizontal-stretch: 1;
                 CheckBox {
                     text: L.t("Back up when I close a game", "باكاب لمن أسد اللعبة");
                     checked <=> root.watch-on;
@@ -453,6 +464,8 @@ export component AppWindow inherits Window {
                     horizontal-stretch: 1;
                     overflow: elide;
                 }
+                }
+                if !root.on-windows: Rectangle { horizontal-stretch: 1; }
                 Button {
                     text: L.t("Backup folder...", "مجلد الباكاب...");
                     enabled: !root.busy;
@@ -1185,13 +1198,13 @@ export component AppWindow inherits Window {
             }
             VerticalLayout {
                 spacing: 10px;
-                Heading { text: L.t("Quick backup key", "زر الباكاب السريع"); }
-                CheckBox {
+                if root.on-windows: Heading { text: L.t("Quick backup key", "زر الباكاب السريع"); }
+                if root.on-windows: CheckBox {
                     text: L.t("Ctrl+Shift+F5 backs up the game I'm playing", "Ctrl+Shift+F5 يسوي باكاب للعبة اللي ألعبها");
                     checked <=> root.hotkey-on;
                     toggled => { root.set-hotkey(self.checked); }
                 }
-                Muted {
+                if root.on-windows: Muted {
                     text: L.t("Works inside the game. You hear a short sound when it's saved. Good for games without autosave.",
                               "يشتغل وانت داخل اللعبة. تسمع صوت خفيف لمن ينحفظ. يفيد بالألعاب اللي ما بيها حفظ تلقائي.");
                     wrap: word-wrap;
@@ -1289,13 +1302,13 @@ export component AppWindow inherits Window {
                       "\"انسخ الكل\" ينسخ الباكابات اللي بعدها مو هناك، مثلاً بعد ما ترجّع الفلاشة.");
             wrap: word-wrap;
         }
-        Heading { text: L.t("Password (optional)", "كلمة سر (اختياري)"); }
-        Muted {
+        if root.on-windows: Heading { text: L.t("Password (optional)", "كلمة سر (اختياري)"); }
+        if root.on-windows: Muted {
             text: L.t("Locks the copies with AES-256, so nobody who gets the files (a cloud account, a lost USB stick) can open them. 7-Zip and WinRAR open them with the same password. Write it down: without it the copies can't be opened.",
                       "تقفل النسخ بتشفير AES-256، فاللي يحصّل الملفات (حساب كلاود، فلاشة ضايعة) ما يكدر يفتحها. 7-Zip و WinRAR يفتحوها بنفس كلمة السر. اكتبها بمكان: بدونها النسخ ما تنفتح.");
             wrap: word-wrap;
         }
-        HorizontalLayout {
+        if root.on-windows: HorizontalLayout {
             spacing: 8px;
             pw := LineEdit {
                 input-type: password;
@@ -1314,7 +1327,7 @@ export component AppWindow inherits Window {
                 clicked => { root.set-password(""); }
             }
         }
-        Muted {
+        if root.on-windows: Muted {
             text: root.mirror-locked ? L.t("New copies are locked. Copies made before the password stay as they were.", "النسخ الجديدة مقفولة. النسخ اللي انسوت قبل كلمة السر تبقى مثل ما هي.")
                 : L.t("Copies are not locked.", "النسخ مو مقفولة.");
             wrap: word-wrap;

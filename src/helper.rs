@@ -4,10 +4,15 @@
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 
-use crate::{config::Config, i18n, say, tr, watch};
+use crate::{config::Config, say, tr};
+#[cfg(windows)]
+use crate::{i18n, watch};
 
+#[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+#[cfg(windows)]
 const RUN_VALUE: &str = "SaveVault Helper";
+#[cfg(windows)]
 const CLASS: &str = "SaveVaultHelper";
 
 pub fn log_path() -> PathBuf {
@@ -27,6 +32,7 @@ pub fn exe() -> Result<PathBuf> {
     Ok(me)
 }
 
+#[cfg(windows)]
 fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
@@ -60,6 +66,20 @@ pub fn start() -> Result<()> {
     Ok(())
 }
 
+#[cfg(not(windows))]
+fn set_autostart(on: bool) -> Result<()> {
+    if on {
+        anyhow::bail!("the helper (backup after playing, quick key) only runs on Windows for now");
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn autostart_on() -> bool {
+    false
+}
+
+#[cfg(windows)]
 fn set_autostart(on: bool) -> Result<()> {
     let run = winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .create_subkey(RUN_KEY)
@@ -73,12 +93,24 @@ fn set_autostart(on: bool) -> Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 pub fn autostart_on() -> bool {
     winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
         .open_subkey(RUN_KEY)
         .and_then(|k| k.get_value::<String, _>(RUN_VALUE))
         .is_ok()
 }
+
+#[cfg(not(windows))]
+pub fn is_running() -> bool {
+    false
+}
+
+#[cfg(not(windows))]
+pub fn stop() {}
+
+#[cfg(not(windows))]
+pub fn reload() {}
 
 /// Tells the running helper to read the settings again (hotkey on/off, quit if not needed).
 #[cfg(windows)]
@@ -531,3 +563,6 @@ mod tray {
 pub fn run() {
     tray::run();
 }
+
+#[cfg(not(windows))]
+pub fn run() {}

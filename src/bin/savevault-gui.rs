@@ -212,7 +212,7 @@ fn download_cover(pic: Pic) -> bool {
     let out = cover_file(pic);
     let part = out.with_extension(format!("{}.part", std::process::id()));
     let file = if tall { "library_600x900.jpg" } else { "header.jpg" };
-    let status = Command::new("curl.exe")
+    let status = Command::new(savevault::CURL)
         .args(["-fsSL", "--connect-timeout", "5", "--max-time", "20", "-o"])
         .arg(&part)
         .arg(format!("https://cdn.cloudflare.steamstatic.com/steam/apps/{id}/{file}"))
@@ -336,8 +336,12 @@ trait Hidden {
 
 impl Hidden for Command {
     fn creation_flags_hidden(&mut self) -> &mut Self {
-        use std::os::windows::process::CommandExt;
-        self.creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            self.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        self
     }
 }
 
@@ -747,7 +751,11 @@ fn pick_folder(title: &str) -> Option<PathBuf> {
 }
 
 fn explorer(arg: &str) {
+    #[cfg(windows)]
     let _ = Command::new("explorer").arg(arg).spawn();
+    // xdg-open has no "/select," so open the folder holding the file.
+    #[cfg(not(windows))]
+    let _ = Command::new("xdg-open").arg(arg.strip_prefix("/select,").map(|f| std::path::Path::new(f).parent().unwrap_or(std::path::Path::new(f)).as_os_str().to_owned()).unwrap_or_else(|| arg.into())).spawn();
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -766,6 +774,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let arabic = Config::load().map(|c| c.lang == "ar").unwrap_or(false);
     i18n::set_arabic(arabic);
     ui.global::<L>().set_ar(arabic);
+    ui.set_on_windows(cfg!(windows));
 
     let weak = ui.as_weak();
     savevault::log::set_sink(move |line: &str| {
@@ -1481,6 +1490,52 @@ This can't be undone.", "تمسح باكاب {when}؟
         }
         show_games(&ui);
         fetch_covers(&ui);
+    });
+
+    let w = ui.as_weak();
+    ui.on_last_hope(move || {
+        let ui = w.unwrap();
+        let yes = rfd::MessageDialog::new()
+            .set_title(tr!("Last hope", "الأمل الأخير"))
+            .set_description(tr!(
+                "For before you reinstall Windows or the PC dies:
+
+1. Backs up every game.
+2. If the backups are on the Windows drive, moves them to the drive you pick.
+3. Copies SaveVault itself, with your games and settings, to that drive.
+
+Afterwards, open SaveVault.exe from there and press Restore all.
+
+Next, pick a folder on a drive that isn't the Windows drive.",
+                "قبل ما تنصّب ويندوز جديد أو إذا الحاسبة دا تخرب:
+
+1. يسوي باكاب لكل الألعاب.
+2. إذا الباكابات على قرص الويندوز، ينقلها للقرص اللي تختاره.
+3. ينسخ SaveVault نفسه، وياه ألعابك وإعداداتك، لنفس القرص.
+
+بعدين افتح SaveVault.exe من هناك ودوس ريستور للكل.
+
+هسه اختار مجلد على قرص غير قرص الويندوز."
+            ))
+            .set_buttons(rfd::MessageButtons::OkCancel)
+            .show();
+        if yes != rfd::MessageDialogResult::Ok {
+            return;
+        }
+        let Some(dir) = pick_folder(&tr!("Last hope: pick a folder on another drive", "الأمل الأخير: اختار مجلد على قرص ثاني")) else { return };
+        run_bg(
+            &ui,
+            &tr!("last hope: backing up everything and copying SaveVault", "الأمل الأخير: دا أسوي باكاب للكل وأنسخ SaveVault"),
+            move || {
+                let mut cfg = Config::load()?;
+                let mut ctx = Ctx::default();
+                savevault::last_hope(&mut cfg, &mut ctx, &dir)
+            },
+            |ui, app| {
+                refresh(ui);
+                explorer(&app.display().to_string());
+            },
+        );
     });
 
     if st(|s| s.cfg.backup_dir.is_none()) {

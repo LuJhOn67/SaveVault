@@ -15,3 +15,6 @@ pub mod helper;
 pub mod i18n;
 
 pub use app::*;
+
+/// curl ships with Windows 10+ as curl.exe; elsewhere it is plain curl.
+pub const CURL: &str = if cfg!(windows) { "curl.exe" } else { "curl" };

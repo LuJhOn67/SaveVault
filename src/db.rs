@@ -73,9 +73,11 @@ struct RawSteam {
 
 fn wanted(e: &Option<RawEntry>) -> bool {
     let Some(e) = e else { return true };
-    let on_windows = e.when.is_empty() || e.when.iter().any(|w| w.os.as_deref().is_none_or(|o| o == "windows"));
+    // On Linux, Windows games run through Proton, so their Windows paths count too.
+    let os_ok = |o: &str| o == "windows" || (cfg!(target_os = "linux") && o == "linux");
+    let here = e.when.is_empty() || e.when.iter().any(|w| w.os.as_deref().is_none_or(os_ok));
     let useful = e.tags.is_empty() || e.tags.iter().any(|t| t == "save" || t == "config");
-    on_windows && useful
+    here && useful
 }
 
 pub fn parse_manifest(text: &str) -> Result<Db> {
@@ -89,7 +91,7 @@ pub fn parse_manifest(text: &str) -> Result<Db> {
         let files: Vec<String> = g
             .files
             .iter()
-            .filter(|(p, e)| wanted(e) && !p.contains("<xdg") && !p.starts_with("<home>/."))
+            .filter(|(p, e)| wanted(e) && (cfg!(target_os = "linux") || (!p.contains("<xdg") && !p.starts_with("<home>/."))))
             .map(|(p, _)| p.clone())
             .collect();
         let registry: Vec<String> = g.registry.iter().filter(|(_, e)| wanted(e)).map(|(k, _)| k.clone()).collect();
@@ -125,7 +127,7 @@ pub fn update() -> Result<Db> {
     let dir = location().parent().map(|p| p.to_path_buf()).unwrap_or_else(|| ".".into());
     fs::create_dir_all(&dir)?;
     let tmp = dir.join("manifest.yaml.part");
-    let ok = Command::new("curl.exe")
+    let ok = Command::new(crate::CURL)
         .args(["-fsSL", "--retry", "2", "-o"])
         .arg(&tmp)
         .arg(URL)

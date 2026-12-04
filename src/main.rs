@@ -135,6 +135,9 @@ enum Cmd {
     },
     /// Copy every backup that has no second copy yet
     MirrorAll,
+    /// Before reinstalling Windows: back up every game, get the backups off the Windows drive,
+    /// and copy SaveVault (portable, same settings) to <dest>\SaveVault
+    LastHope { dest: PathBuf },
     /// Ctrl+Shift+F5 backs up the game you're playing (on/off)
     Hotkey {
         #[arg(action = clap::ArgAction::Set)]
@@ -346,6 +349,9 @@ fn run(cmd: Cmd) -> Result<()> {
         }
         Cmd::MirrorAll => {
             mirror_all(&cfg)?;
+        }
+        Cmd::LastHope { dest } => {
+            last_hope(&mut cfg, &mut ctx, &dest)?;
         }
         Cmd::Hotkey { on } => helper::set_hotkey(&mut cfg, on)?,
         Cmd::Scan => {
