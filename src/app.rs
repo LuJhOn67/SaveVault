@@ -73,6 +73,7 @@ pub fn sources(cfg: &Config, ctx: &mut Ctx, game: &Game) -> Result<Sources> {
     let g = db
         .get(&game.name)
         .with_context(|| format!("{} isn't in the game database anymore", game.name))?;
+    env.forget(); // the env can live for minutes (helper, window): look at the folders as they are now
     let s = env.resolve(g);
     if !found_any(&s) {
         bail!("no saves of {} found on this PC (installed and played at least once?)", game.name);
@@ -128,6 +129,7 @@ pub struct Detected {
 /// Every database game with saves on this PC, most recently played first.
 pub fn detect(cfg: &Config, ctx: &mut Ctx) -> Result<Vec<Detected>> {
     let (db, env) = ctx.both(cfg)?;
+    env.forget();
     let mut v: Vec<Detected> = db
         .games
         .iter()

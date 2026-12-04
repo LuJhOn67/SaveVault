@@ -124,6 +124,11 @@ impl Env {
         self.protected.iter().any(|q| *q == k || q.starts_with(&pre))
     }
 
+    /// Drops the remembered folder lists, so folders made since (a game's first save) are seen.
+    pub fn forget(&self) {
+        self.cache.borrow_mut().clear();
+    }
+
     fn children(&self, dir: &Path) -> Rc<HashSet<String>> {
         if let Some(c) = self.cache.borrow().get(dir) {
             return c.clone();
@@ -366,4 +371,22 @@ fn find_roots(extra: &[PathBuf]) -> Vec<Root> {
         add(paths::expand(&e.to_string_lossy()));
     }
     v
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn folder_check_follows_lone_star() {
+        let t = std::env::temp_dir().join(format!("sv-folders-{}", std::process::id()));
+        std::fs::create_dir_all(t.join("userdata").join("U1").join("42").join("remote")).unwrap();
+        let env = super::Env::new(&[]);
+        assert!(env.first_ok(&t, "/userdata/*/42/remote"));
+        assert_eq!(env.first_ok(&t, "/userdata/*/43/remote"), !cfg!(windows)); // off Windows only the first folder is checked
+        assert!(!env.first_ok(&t, "/nothing/*/42"));
+        // A folder made after the first look shows up once the lists are forgotten.
+        std::fs::create_dir_all(t.join("userdata").join("U1").join("43")).unwrap();
+        env.forget();
+        assert!(env.first_ok(&t, "/userdata/*/43"));
+        let _ = std::fs::remove_dir_all(&t);
+    }
 }
