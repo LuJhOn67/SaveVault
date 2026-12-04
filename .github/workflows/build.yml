@@ -34,6 +34,8 @@ jobs:
       # Third-party actions pinned to a commit, so a changed tag can't run new code here.
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ matrix.os }} # a cache from a newer Ubuntu holds build helpers 22.04 can't load
 
       - name: Linux libraries for the window
         if: runner.os == 'Linux'
