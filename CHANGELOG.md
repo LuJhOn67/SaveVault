@@ -1,5 +1,13 @@
 # SaveVault changelog
 
+## Next version
+
+### بالعربي
+- **ألعاب الأونلاين ما ينسوّالها باكاب:** الألعاب اللي تنلعب أونلاين بس (مثل Fortnite و CS2) تقدمها محفوظ بسيرفرات اللعبة، فـ SaveVault ما يسوّيلها باكاب أبد، لا بإيدك ولا لمن تسد اللعبة ولا بالزر السريع ولا كل كم ساعة.
+
+### English
+- **Online-only games are never backed up:** games played only online (Fortnite, CS2...) keep their progress on the game's servers, so SaveVault skips them everywhere: by hand, when the game closes, the quick key, and every few hours.
+
 ## 2026-12-04
 
 ### بالعربي

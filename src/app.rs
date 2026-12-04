@@ -248,8 +248,25 @@ pub fn remove_game(cfg: &mut Config, name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Rule: online-only games are never backed up, their progress is on the game's servers.
+/// Says so and returns true for those. Unknown (not asked Steam yet) counts as not online.
+fn skip_online(cfg: &Config, ctx: &mut Ctx, game: &Game) -> bool {
+    let steam = if game.db { ctx.both(cfg).ok().and_then(|(db, _)| db.get(&game.name)).and_then(|g| g.steam) } else { None };
+    if !crate::online::online_only(&game.name, steam).unwrap_or(false) {
+        return false;
+    }
+    say!("  {}: {}", game.name, crate::tr!(
+        "no backup, online-only game (its progress is on the game's servers)",
+        "ما ينسوّاله باكاب، لعبة أونلاين (تقدمها محفوظ بسيرفرات اللعبة)"
+    ));
+    true
+}
+
 pub fn backup_one(cfg: &Config, ctx: &mut Ctx, name: &str, dest: Option<&Path>, note: Option<&str>) -> Result<()> {
     let game = cfg.find(name).with_context(|| format!("no game called {name}"))?;
+    if skip_online(cfg, ctx, game) {
+        return Ok(());
+    }
     let src = sources(cfg, ctx, game)?;
     let root = dest.map(|d| d.to_path_buf()).unwrap_or_else(|| cfg.backup_root());
     // A backup into another folder must work on its own, so it's always a full zip.
@@ -505,6 +522,9 @@ pub fn auto_log_path() -> PathBuf {
 /// Backs up a game only if its saves changed since any of its backups. Returns true if it did.
 pub fn backup_if_changed(cfg: &Config, ctx: &mut Ctx, name: &str, note: Option<&str>) -> Result<bool> {
     let game = cfg.find(name).with_context(|| format!("no game called {name}"))?;
+    if skip_online(cfg, ctx, game) {
+        return Ok(false);
+    }
     let src = sources(cfg, ctx, game)?;
     let fp = vault::fingerprint(&src)?;
     let root = cfg.backup_root();
@@ -853,4 +873,25 @@ pub fn add_root(cfg: &mut Config, path: &str) -> Result<()> {
     }
     say!("Games installed in {} will be found now.", p.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn online_game_gets_no_backup() {
+        let t = std::env::temp_dir().join(format!("sv-online-{}", std::process::id()));
+        std::fs::create_dir_all(t.join("saves")).unwrap();
+        std::fs::write(t.join("saves").join("a.sav"), "x").unwrap();
+        let mut cfg = crate::config::Config { backup_dir: Some(t.join("backups").display().to_string()), ..Default::default() };
+        for name in ["Fortnite", "My Game"] {
+            cfg.games.push(crate::config::Game { name: name.into(), path: t.join("saves").display().to_string(), ..Default::default() });
+        }
+        let mut ctx = super::Ctx::default();
+        super::backup_one(&cfg, &mut ctx, "Fortnite", None, None).unwrap();
+        assert!(!super::backup_if_changed(&cfg, &mut ctx, "Fortnite", None).unwrap());
+        assert!(crate::vault::list_backups(&cfg.backup_root(), "Fortnite").is_empty());
+        super::backup_one(&cfg, &mut ctx, "My Game", None, None).unwrap();
+        assert_eq!(crate::vault::list_backups(&cfg.backup_root(), "My Game").len(), 1);
+        let _ = std::fs::remove_dir_all(&t);
+    }
 }

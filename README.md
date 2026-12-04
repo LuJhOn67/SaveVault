@@ -231,6 +231,11 @@ Settings → "Ctrl+Shift+F5 backs up the game I'm playing" (`hotkey true`). The 
 ## Grid view
 The "Grid" button above My games shows the games as tall Steam library pictures (`library_600x900.jpg`, cached in `covers\` as `<id>p.jpg`). Games without one show the wide picture or a letter. The choice is remembered.
 
+## Online-only games
+Games that are only played online (Fortnite, CS2, Valorant, Apex...) keep their progress on the game's servers, so SaveVault never backs them up: not by hand, not when the game closes, not with the quick key, not every few hours. A game counts as online-only when it's on the built-in list, or when its Steam page has "Multi-player" but not "Single-player". Until Steam has answered, a game is backed up as usual.
+
+بالعربي: ألعاب الأونلاين بس (مثل Fortnite و CS2) ما ينسوّالها باكاب أبد، لأن تقدمها محفوظ بسيرفرات اللعبة.
+
 ## Linux
 `SaveVault-linux-x86_64.tar.gz` has the same window (`SaveVault`) and command line (`savevault-cli`). Unpack it and run `./SaveVault`. Steam is found in `~/.steam/steam`, `~/.local/share/Steam` or the Flatpak folder, with all its libraries. Windows games played through Proton are found inside their Proton prefix (`steamapps/compatdata/<id>/pfx`), and native Linux games through their Linux save folders (`~/.local/share`, `~/.config`). Settings: `~/.config/SaveVault/config.toml`. Backups, snapshots, check, compare, second copy, restore all and last hope work the same.
 
