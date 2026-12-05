@@ -4,9 +4,19 @@
 
 ### بالعربي
 - **ألعاب الأونلاين ما ينسوّالها باكاب:** الألعاب اللي تنلعب أونلاين بس (مثل Fortnite و CS2) تقدمها محفوظ بسيرفرات اللعبة، فـ SaveVault ما يسوّيلها باكاب أبد، لا بإيدك ولا لمن تسد اللعبة ولا بالزر السريع ولا كل كم ساعة.
+- **"سوّيلها باكاب على كل حال":** لعبة تنحسب أونلاين بس بيها جزء أوفلاين؟ أشّر عليها بصفحة اللعبة وترجع ينسوالها باكاب.
+- **عدّاد الباكابات صار مضبوط:** "باكاب للكل" والأمل الأخير يحسبون بس الألعاب اللي فعلاً انسوالها باكاب.
+- **إشعار بالإصدار الجديد:** إذا نزل إصدار أحدث على GitHub يطلعلك شريط فوك تدوس عليه.
+- **رجّع كم ملف بس:** بنافذة الريستور دوس "بس كم ملف..." وأشّر على الملفات اللي تريدها. باقي السيفات تبقى مثل ما هي.
+- **امسح الباكابات القديمة حسب العمر:** بالإعدادات حدد كم يوم، والباكابات الأقدم تنمسح بعد كل باكاب. آخر باكاب لكل لعبة يبقى دائماً.
 
 ### English
 - **Online-only games are never backed up:** games played only online (Fortnite, CS2...) keep their progress on the game's servers, so SaveVault skips them everywhere: by hand, when the game closes, the quick key, and every few hours.
+- **"Back up anyway":** a game counted as online-only that has an offline part? Tick it on the game's page and it gets backups again.
+- **Correct backup count:** "Back up all" and Last hope only count games that were really backed up.
+- **New version notice:** when a newer release is on GitHub, a bar at the top links to it.
+- **Restore only some files:** in the restore window press "Only some files..." and tick the files you want. The other saves stay as they are.
+- **Delete old backups by age:** set a number of days in Settings, and older backups are deleted after each backup. The newest backup of each game always stays.
 
 ## 2026-12-04
 

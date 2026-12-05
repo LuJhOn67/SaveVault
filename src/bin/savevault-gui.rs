@@ -35,6 +35,8 @@ struct State {
     backups: Vec<PathBuf>,
     hits: Vec<String>,
     pending_restore: Option<PathBuf>,
+    /// "Only some files...": the keys of the files listed (same order as restore-files).
+    pending_files: Vec<String>,
     /// Every game "Find my installed games" found; the dialog shows a filtered view of it.
     detected: Option<std::rc::Rc<VecModel<DetRow>>>,
     infos: Vec<GameInfo>,
@@ -425,6 +427,7 @@ fn refresh(ui: &AppWindow) {
     ui.set_drive_folders(ModelRc::new(VecModel::from(drives)));
     ui.set_backup_root(root.display().to_string().into());
     ui.set_keep(keep as i32);
+    ui.set_keep_days(st(|s| s.cfg.keep_days) as i32);
     ui.set_roots_text(if roots.is_empty() { tr!("No extra folders.", "ماكو مجلدات زيادة.") } else { format!("{} {}", tr!("Extra:", "الزيادة:"), roots.join(", ")) }.into());
     ui.set_db_info(db_info().into());
     show_games(ui);
@@ -957,7 +960,12 @@ This can't be undone.", "تمسح باكاب {when}؟
                     )
                     .into(),
                 );
-                st(|s| s.pending_restore = Some(zip));
+                st(|s| {
+                    s.pending_restore = Some(zip);
+                    s.pending_files.clear();
+                });
+                ui.set_restore_picking(false);
+                ui.set_restore_files(ModelRc::new(VecModel::<FilePick>::default()));
                 ui.set_dialog("restore".into());
             }
             Err(e) => err(&ui, e),
@@ -965,16 +973,51 @@ This can't be undone.", "تمسح باكاب {when}؟
     });
 
     let w = ui.as_weak();
+    ui.on_pick_restore_files(move || {
+        let ui = w.unwrap();
+        let Some(zip) = st(|s| s.pending_restore.clone()) else { return };
+        ui.set_restore_picking(true);
+        run_bg(
+            &ui,
+            &tr!("reading the backup", "دا أقرا الباكاب"),
+            move || Ok(vault::backup_files(&zip)),
+            |ui, r| match r {
+                Ok(mut files) => {
+                    files.sort_by_key(|f| f.label.to_lowercase());
+                    let rows: Vec<FilePick> = files
+                        .iter()
+                        .map(|f| FilePick { name: f.label.clone().into(), size: vault::fmt_size(f.size).into(), on: false })
+                        .collect();
+                    st(|s| s.pending_files = files.into_iter().map(|f| f.key).collect());
+                    ui.set_restore_files(ModelRc::new(VecModel::from(rows)));
+                }
+                Err(e) => {
+                    ui.set_restore_picking(false);
+                    err(&ui, e);
+                }
+            },
+        );
+    });
+
+    let w = ui.as_weak();
     ui.on_do_restore(move || {
         let ui = w.unwrap();
         let Some(zip) = st(|s| s.pending_restore.take()) else { return };
+        let keys = st(|s| std::mem::take(&mut s.pending_files));
+        let only: Option<std::collections::HashSet<String>> = ui.get_restore_picking().then(|| {
+            ui.get_restore_files().iter().zip(keys).filter(|(f, _)| f.on).map(|(_, k)| k).collect()
+        });
+        if only.as_ref().is_some_and(|o| o.is_empty()) {
+            err(&ui, anyhow::anyhow!(tr!("No file was ticked, so nothing was restored.", "ما أشّرت على ولا ملف، فما رجّعت شي.")));
+            return;
+        }
         run_bg(
             &ui,
             &tr!("restoring", "دا أرجّع الباكاب"),
             move || {
                 let cfg = Config::load()?;
                 let mut ctx = Ctx::default();
-                savevault::restore_one(&cfg, &mut ctx, &zip, None, false)
+                savevault::restore_files(&cfg, &mut ctx, &zip, None, false, only.as_ref())
             },
             |ui, ()| refresh(ui),
         );
@@ -1233,6 +1276,18 @@ This can't be undone.", "تمسح باكاب {when}؟
         let ui = w.unwrap();
         let r = st(|s| {
             s.cfg.keep = v.max(0) as usize;
+            s.cfg.save()
+        });
+        if let Err(e) = r {
+            err(&ui, e);
+        }
+    });
+
+    let w = ui.as_weak();
+    ui.on_set_keep_days(move |v| {
+        let ui = w.unwrap();
+        let r = st(|s| {
+            s.cfg.keep_days = v.max(0) as u32;
             s.cfg.save()
         });
         if let Err(e) = r {

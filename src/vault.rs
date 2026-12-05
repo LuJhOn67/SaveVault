@@ -695,6 +695,8 @@ fn flatten(source: &str) -> PathBuf {
 ///   The saves there now are backed up first (note "before-restore"). Games added by folder get
 ///   their folder cleared first unless `merge`.
 /// `to = Some(dir)`: just extracts into `dir`, nothing is deleted or imported into the registry.
+/// `only`: just these files (`FileSig::key` from `backup_files`); nothing is cleared and no
+///   registry is imported.
 pub fn restore(
     zip: &Path,
     backup_root: &Path,
@@ -702,6 +704,7 @@ pub fn restore(
     merge: bool,
     plain: bool,
     home: &dyn Fn(&Manifest, &RootEntry) -> PathBuf,
+    only: Option<&std::collections::HashSet<String>>,
 ) -> Result<RestoreReport> {
     let m = read_manifest(zip)?;
     let at_home = to.is_none();
@@ -746,7 +749,7 @@ pub fn restore(
                 if t.exists() && !t.is_dir() {
                     bail!("{} is a file, but the backup has a folder there", t.display());
                 }
-                if at_home && m.clean && !merge && t.is_dir() {
+                if at_home && m.clean && !merge && only.is_none() && t.is_dir() {
                     clear_dir(t).with_context(|| match &safety {
                         Some(s) => format!(
                             "couldn't clear old saves (close the game?). Your saves are safe in {}",
@@ -765,11 +768,17 @@ pub fn restore(
         }
     }
 
-    let (files, regs) = if is_snapshot(zip) {
-        extract_snapshot(zip, &m, &targets, backup_root)?
-    } else {
-        extract_zip(zip, &m, &targets)?
+    let wanted = |root: usize, rel: &str| {
+        only.is_none_or(|o| o.contains(&sig_key(m.roots.get(root).map_or("", |r| &r.source), rel)))
     };
+    let (files, mut regs) = if is_snapshot(zip) {
+        extract_snapshot(zip, &m, &targets, backup_root, &wanted)?
+    } else {
+        extract_zip(zip, &m, &targets, &wanted)?
+    };
+    if only.is_some() {
+        regs.clear();
+    }
 
     let mut warnings = Vec::new();
     let mut reg_done = 0;
@@ -803,7 +812,14 @@ fn write_out(dest: &Path, data: &mut dyn Read) -> Result<()> {
 
 type Extracted = (u64, Vec<(usize, Vec<u8>)>);
 
-fn extract_snapshot(snap: &Path, m: &Manifest, targets: &[PathBuf], backup_root: &Path) -> Result<Extracted> {
+/// `wanted(root, path)` picks the files to write (path as in `backup_files`).
+fn extract_snapshot(
+    snap: &Path,
+    m: &Manifest,
+    targets: &[PathBuf],
+    backup_root: &Path,
+    wanted: &dyn Fn(usize, &str) -> bool,
+) -> Result<Extracted> {
     let dir = snap.parent().context("bad backup path")?;
     // Nothing may clean up the stored files while we read them.
     let _lock = lock_game(backup_root, &m.game).ok();
@@ -815,6 +831,9 @@ fn extract_snapshot(snap: &Path, m: &Manifest, targets: &[PathBuf], backup_root:
     let mut files = 0;
     for e in &m.entries {
         let (Some(t), Some(r)) = (targets.get(e.root), m.roots.get(e.root)) else { continue };
+        if !wanted(e.root, &e.path) {
+            continue;
+        }
         let dest = match r.kind {
             Kind::Dir => {
                 let rel = Path::new(&e.path);
@@ -838,7 +857,7 @@ fn extract_snapshot(snap: &Path, m: &Manifest, targets: &[PathBuf], backup_root:
     Ok((files, regs))
 }
 
-fn extract_zip(zip: &Path, m: &Manifest, targets: &[PathBuf]) -> Result<Extracted> {
+fn extract_zip(zip: &Path, m: &Manifest, targets: &[PathBuf], wanted: &dyn Fn(usize, &str) -> bool) -> Result<Extracted> {
     let mut ar = ZipArchive::new(fs::File::open(zip)?)?;
     let mut files = 0;
     let mut regs: Vec<(usize, Vec<u8>)> = Vec::new();
@@ -867,6 +886,10 @@ fn extract_zip(zip: &Path, m: &Manifest, targets: &[PathBuf]) -> Result<Extracte
                 };
                 if e.is_dir() {
                     fs::create_dir_all(&dest)?;
+                    continue;
+                }
+                let rel = if r.kind == Kind::File { String::new() } else { rest.join("/") };
+                if !wanted(idx, &rel) {
                     continue;
                 }
                 write_out(&dest, &mut e)?;
@@ -1011,6 +1034,27 @@ pub fn prune(root: &Path, game: &str, keep: usize) -> Result<usize> {
     }
     collect_garbage(&game_dir(root, game))?;
     Ok(n)
+}
+
+/// Deletes a game's backups older than `days` days, but never the newest one.
+/// Returns how many were deleted.
+pub fn prune_older(root: &Path, game: &str, days: u32) -> Result<usize> {
+    let cutoff = chrono::Local::now() - chrono::Duration::days(days.into());
+    let list = list_backups(root, game);
+    let old: Vec<&BackupInfo> = list
+        .iter()
+        .skip(1)
+        .filter(|b| chrono::DateTime::parse_from_rfc3339(&b.manifest.created).is_ok_and(|t| t < cutoff))
+        .collect();
+    if old.is_empty() {
+        return Ok(0);
+    }
+    let _lock = lock_game(root, game)?;
+    for b in &old {
+        fs::remove_file(&b.path).with_context(|| format!("can't delete {}", b.path.display()))?;
+    }
+    collect_garbage(&game_dir(root, game))?;
+    Ok(old.len())
 }
 
 // ---------------------------------------------------------------- second copy

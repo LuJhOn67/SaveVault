@@ -30,6 +30,9 @@ pub struct Config {
     /// Keep only the newest N backups per game after each backup. 0 = keep all.
     #[serde(default)]
     pub keep: usize,
+    /// Delete backups older than N days after each backup (the newest one always stays). 0 = off.
+    #[serde(default)]
+    pub keep_days: u32,
     /// Automatic backup every N hours through Windows Task Scheduler. 0 = off.
     #[serde(default)]
     pub auto_hours: u32,

@@ -65,6 +65,9 @@ enum Cmd {
         /// Restore even if the game seems to be running
         #[arg(long)]
         force: bool,
+        /// Only this file (its name as `diff` shows it). Repeat for more files.
+        #[arg(long, conflicts_with = "all")]
+        only: Vec<String>,
     },
     /// Look for save folders by guessing (for games the database doesn't know)
     Scan,
@@ -102,6 +105,8 @@ enum Cmd {
     },
     /// Keep only the newest N backups per game after each backup (0 = keep all)
     SetKeep { n: usize },
+    /// Delete backups older than N days after each backup; the newest one always stays (0 = off)
+    SetKeepDays { days: u32 },
     /// Add a folder where you install games (Steam, Epic and GOG are found on their own)
     AddRoot { path: String },
     /// Back up each game right after it closes (a helper icon next to the clock, starts with Windows)
@@ -282,7 +287,7 @@ fn run(cmd: Cmd) -> Result<()> {
             }
             restore_all(&cfg, &mut ctx)?;
         }
-        Cmd::Restore { name, pick, file, to, merge, force, .. } => {
+        Cmd::Restore { name, pick, file, to, merge, force, only, .. } => {
             let zip = match (file, name) {
                 (Some(f), _) => f,
                 (None, Some(n)) => {
@@ -301,7 +306,18 @@ fn run(cmd: Cmd) -> Result<()> {
                     bail!("{game} is running. Close it first, or add --force");
                 }
             }
-            restore_one(&cfg, &mut ctx, &zip, to.as_deref(), merge)?;
+            let keys = if only.is_empty() {
+                None
+            } else {
+                let files = vault::backup_files(&zip)?;
+                let mut keys = std::collections::HashSet::new();
+                for want in &only {
+                    let f = files.iter().find(|f| f.label.eq_ignore_ascii_case(want));
+                    keys.insert(f.with_context(|| format!("the backup has no file called {want}"))?.key.clone());
+                }
+                Some(keys)
+            };
+            restore_files(&cfg, &mut ctx, &zip, to.as_deref(), merge, keys.as_ref())?;
         }
         Cmd::Check { name, all } => {
             let names: Vec<String> = if all {
@@ -443,6 +459,11 @@ fn run(cmd: Cmd) -> Result<()> {
             cfg.keep = n;
             cfg.save()?;
             println!("Keep: {}", if n == 0 { "all backups".into() } else { format!("newest {n} per game") });
+        }
+        Cmd::SetKeepDays { days } => {
+            cfg.keep_days = days;
+            cfg.save()?;
+            println!("Keep by age: {}", if days == 0 { "off".into() } else { format!("delete backups older than {days} days") });
         }
         Cmd::AddRoot { path } => add_root(&mut cfg, &path)?,
         Cmd::Watch { cmd } => match cmd {

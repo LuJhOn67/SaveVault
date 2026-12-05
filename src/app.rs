@@ -295,6 +295,12 @@ pub fn backup_one(cfg: &Config, ctx: &mut Ctx, name: &str, dest: Option<&Path>, 
             say!("  deleted {n} old backup(s), keeping the newest {}", cfg.keep);
         }
     }
+    if cfg.keep_days > 0 && dest.is_none() {
+        let n = vault::prune_older(&root, &game.name, cfg.keep_days)?;
+        if n > 0 {
+            say!("  deleted {n} backup(s) older than {} days", cfg.keep_days);
+        }
+    }
     if dest.is_none() {
         second_copy(cfg, &game.name, &b.path);
     }
@@ -393,6 +399,18 @@ pub fn check_backups(cfg: &Config, games: &[String]) -> (usize, usize) {
 }
 
 pub fn restore_one(cfg: &Config, ctx: &mut Ctx, zip: &Path, to: Option<&Path>, merge: bool) -> Result<()> {
+    restore_files(cfg, ctx, zip, to, merge, None)
+}
+
+/// Like `restore_one`, but `only` = just these files (`FileSig::key`s from `vault::backup_files`).
+pub fn restore_files(
+    cfg: &Config,
+    ctx: &mut Ctx,
+    zip: &Path,
+    to: Option<&Path>,
+    merge: bool,
+    only: Option<&std::collections::HashSet<String>>,
+) -> Result<()> {
     let m = vault::read_manifest(zip)?;
     let game = cfg.find(&m.game).cloned();
     // A game added by folder restores to its current folder.
@@ -423,7 +441,7 @@ pub fn restore_one(cfg: &Config, ctx: &mut Ctx, zip: &Path, to: Option<&Path>, m
         }
         src
     };
-    let r = vault::restore(zip, &cfg.backup_root(), to, merge, cfg.plain_zips, &home)?;
+    let r = vault::restore(zip, &cfg.backup_root(), to, merge, cfg.plain_zips, &home, only)?;
     if let Some(s) = &r.safety {
         say!("{}", crate::tr!("Your previous saves were backed up first: {}", "السيفات اللي جانت قبل انسوالها باكاب أول: {}", s.path.display()));
     }
@@ -908,5 +926,39 @@ mod tests {
         assert!(super::backup_one(&cfg, &mut ctx, "My Game", None, None).unwrap());
         assert_eq!(crate::vault::list_backups(&cfg.backup_root(), "My Game").len(), 1);
         let _ = std::fs::remove_dir_all(&t);
+    }
+
+    #[test]
+    fn restore_some_files_leaves_the_rest() {
+        use std::fs;
+        for plain in [false, true] {
+            let t = std::env::temp_dir().join(format!("sv-pick-{}-{plain}", std::process::id()));
+            let saves = t.join("saves");
+            fs::create_dir_all(saves.join("sub")).unwrap();
+            fs::write(saves.join("a.sav"), "old").unwrap();
+            fs::write(saves.join("sub").join("b.sav"), "old").unwrap();
+            let mut cfg = crate::config::Config { backup_dir: Some(t.join("backups").display().to_string()), plain_zips: plain, ..Default::default() };
+            cfg.games.push(crate::config::Game { name: "G".into(), path: saves.display().to_string(), ..Default::default() });
+            let mut ctx = super::Ctx::default();
+            assert!(super::backup_one(&cfg, &mut ctx, "G", None, None).unwrap());
+            fs::write(saves.join("a.sav"), "new").unwrap();
+            fs::write(saves.join("sub").join("b.sav"), "new").unwrap();
+            fs::write(saves.join("c.sav"), "new").unwrap();
+
+            let zip = crate::vault::list_backups(&cfg.backup_root(), "G")[0].path.clone();
+            let keys = crate::vault::backup_files(&zip).unwrap().into_iter().filter(|f| f.label == "a.sav").map(|f| f.key).collect();
+            super::restore_files(&cfg, &mut ctx, &zip, None, false, Some(&keys)).unwrap();
+            assert_eq!(fs::read_to_string(saves.join("a.sav")).unwrap(), "old");
+            assert_eq!(fs::read_to_string(saves.join("sub").join("b.sav")).unwrap(), "new");
+            assert!(saves.join("c.sav").exists(), "a folder game isn't cleared for a few files");
+
+            // By age: everything but the newest goes (0 days = older than now).
+            let root = cfg.backup_root();
+            assert_eq!(crate::vault::list_backups(&root, "G").len(), 2); // + the safety backup
+            assert_eq!(crate::vault::prune_older(&root, "G", 0).unwrap(), 1);
+            assert_eq!(crate::vault::prune_older(&root, "G", 0).unwrap(), 0);
+            assert_eq!(crate::vault::list_backups(&root, "G").len(), 1);
+            let _ = fs::remove_dir_all(&t);
+        }
     }
 }

@@ -106,6 +106,7 @@ python souls_steamid.py swap "D:\Saves\ER0000.sl2"
 - Pick the game, pick a backup and press **Restore** (or double-click the backup).
 - Close the game first. Your current saves are backed up before anything is replaced, so nothing is lost.
 - Want to see what will change first? **Compare...** lists new, changed and deleted files.
+- Only want one or two files back? Press **Only some files...** in the restore window and tick them. The other saves stay as they are.
 
 **6. A second copy somewhere else**
 - Settings → **Second copy** → **Set up...** → **Choose folder...**. Pick a USB drive or a OneDrive / Google Drive folder.
@@ -176,11 +177,13 @@ savevault list
 savevault restore NieR                      # newest backup, back to the save folder
 savevault restore NieR --pick 2             # the one before it
 savevault restore --file D:\x.zip --to D:\look   # just extract somewhere
+savevault restore NieR --only SlotData_0.dat   # just this file (names as `diff` shows them)
 savevault export NieR E:\USB --all
 savevault import E:\USB\NieR_2026-12-02_15-31-11.zip
 savevault prune NieR --keep 5
 savevault set-dir D:\GameBackups
 savevault set-keep 10
+savevault set-keep-days 90                  # delete backups older than 90 days (the newest stays)
 savevault watch on                          # back up each game right after it closes
 savevault watch status
 savevault running                           # which of your games are running now
