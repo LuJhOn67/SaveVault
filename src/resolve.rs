@@ -179,6 +179,16 @@ impl Env {
         })
     }
 
+    /// Linux: a Steam game's Proton `drive_c` folder, in every library that has one.
+    pub fn proton_drives(&self, id: u64) -> Vec<PathBuf> {
+        self.roots
+            .iter()
+            .filter(|r| r.steam)
+            .map(|r| r.path.join("steamapps").join("compatdata").join(id.to_string()).join("pfx").join("drive_c"))
+            .filter(|c| c.is_dir())
+            .collect()
+    }
+
     /// Linux: the Windows folders inside a Steam game's Proton prefix, in every library that has one.
     fn proton_vars(&self, steam: Option<u64>) -> Vec<(&'static str, PathBuf)> {
         let mut v = Vec::new();
@@ -186,11 +196,7 @@ impl Env {
         if cfg!(windows) {
             return v;
         }
-        for r in self.roots.iter().filter(|r| r.steam) {
-            let c = r.path.join("steamapps").join("compatdata").join(id.to_string()).join("pfx").join("drive_c");
-            if !c.is_dir() {
-                continue;
-            }
+        for c in self.proton_drives(id) {
             let u = c.join("users").join("steamuser");
             v.extend([
                 ("winAppData", u.join("AppData").join("Roaming")),

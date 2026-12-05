@@ -66,6 +66,27 @@ pub fn tokenize(p: &Path) -> String {
     s
 }
 
+/// A path from a Windows-made backup (`{APPDATA}\Game`) -> the same folder inside a Proton prefix
+/// (`drive_c` = `.../compatdata/<id>/pfx/drive_c`). `None` for anything that isn't a Windows user folder.
+pub fn in_prefix(source: &str, drive_c: &Path) -> Option<PathBuf> {
+    let (tok, tail) = source.strip_prefix('{')?.split_once('}')?;
+    let u = drive_c.join("users").join("steamuser");
+    let base = match tok {
+        "APPDATA" => u.join("AppData").join("Roaming"),
+        "LOCALAPPDATA" => u.join("AppData").join("Local"),
+        "LOCALLOW" => u.join("AppData").join("LocalLow"),
+        // older Proton: "My Documents"
+        "DOCUMENTS" if !u.join("Documents").exists() && u.join("My Documents").exists() => u.join("My Documents"),
+        "DOCUMENTS" => u.join("Documents"),
+        "SAVEDGAMES" => u.join("Saved Games"),
+        "HOME" => u,
+        "PUBLIC" => drive_c.join("users").join("Public"),
+        "PROGRAMDATA" => drive_c.join("ProgramData"),
+        _ => return None,
+    };
+    Some(tail.split(['\\', '/']).filter(|s| !s.is_empty()).fold(base, |p, s| p.join(s)))
+}
+
 /// `{APPDATA}\Game` or `%APPDATA%\Game` -> real path on this PC.
 pub fn expand(s: &str) -> PathBuf {
     let mut s = clean(s);
@@ -114,4 +135,20 @@ pub fn expand(s: &str) -> PathBuf {
 /// Trim spaces and the quotes Windows adds when you drag a folder into the console.
 pub fn clean(s: &str) -> String {
     s.trim().trim_matches('"').trim().to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn windows_folders_go_inside_the_proton_prefix() {
+        let c = std::path::Path::new("pfx").join("drive_c");
+        let u = c.join("users").join("steamuser");
+        let p = |s| super::in_prefix(s, &c);
+        assert_eq!(p(r"{APPDATA}\Konami\SH2"), Some(u.join("AppData").join("Roaming").join("Konami").join("SH2")));
+        assert_eq!(p(r"{LOCALLOW}\Team Cherry\Hollow Knight"), Some(u.join("AppData").join("LocalLow").join("Team Cherry").join("Hollow Knight")));
+        assert_eq!(p(r"{SAVEDGAMES}\CD Projekt Red"), Some(u.join("Saved Games").join("CD Projekt Red")));
+        assert_eq!(p(r"{PROGRAMDATA}\X"), Some(c.join("ProgramData").join("X")));
+        assert_eq!(p(r"{STEAM}\userdata\1\2\remote"), None); // Steam's own folder works as it is
+        assert_eq!(p(r"D:\Games\X"), None);
+    }
 }

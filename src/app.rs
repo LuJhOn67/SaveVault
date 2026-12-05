@@ -424,11 +424,33 @@ pub fn restore_files(
     } else {
         None
     };
+    // Made on Windows (its paths have `\`), restored on Linux: Windows folders go inside the
+    // game's Proton prefix.
+    let from_windows = |r: &vault::RootEntry| r.source.contains('\\') && paths::in_prefix(&r.source, Path::new("")).is_some();
+    let drive_c = if !cfg!(windows) && to.is_none() && !(custom.is_some() && m.roots.len() == 1) && m.roots.iter().any(from_windows) {
+        let (db, env) = ctx.both(cfg)?;
+        let id = db.get(&m.game).and_then(|g| g.steam).with_context(|| crate::tr!(
+            "This backup was made on Windows, and {} isn't a Steam game, so there's no Proton folder to put it in. Extract it with --to (or \"Extract...\") and copy the files yourself.",
+            "هذا الباكاب انسوّى بالويندوز، و{} مو لعبة ستيم، فماكو مجلد Proton أحطه بيه. طلّعه بـ --to (أو \"طلّع...\") وانسخ الملفات بإيدك.",
+            m.game
+        ))?;
+        let c = env.proton_drives(id).into_iter().next().with_context(|| crate::tr!(
+            "This backup was made on Windows. Start {} once through Steam (Proton) so its Proton folder exists, then restore again.",
+            "هذا الباكاب انسوّى بالويندوز. شغّل {} مرة وحدة من ستيم (Proton) حتى ينسوّى مجلد Proton مالها، وبعدين سوّي ريستور مرة ثانية.",
+            m.game
+        ))?;
+        Some(c)
+    } else {
+        None
+    };
     let home = move |m: &vault::Manifest, r: &vault::RootEntry| -> PathBuf {
         if m.roots.len() == 1 {
             if let Some(p) = &custom {
                 return p.clone();
             }
+        }
+        if let Some(p) = drive_c.as_deref().filter(|_| from_windows(r)).and_then(|c| paths::in_prefix(&r.source, c)) {
+            return p;
         }
         let src = paths::expand(&r.source);
         if let (Some(b), Some(new)) = (&r.base, &install) {
