@@ -118,7 +118,7 @@ fn backup(cfg: &Config, ctx: &mut Ctx) -> Result<()> {
     let note = ask("Note for this backup (Enter to skip): ");
     let dest = ask("Save to another folder? Enter = backups folder, or type/drag a folder: ");
     let dest = (!dest.is_empty()).then(|| paths::expand(&dest));
-    crate::backup_one(cfg, ctx, &n, dest.as_deref(), (!note.is_empty()).then_some(note.as_str()))
+    crate::backup_one(cfg, ctx, &n, dest.as_deref(), (!note.is_empty()).then_some(note.as_str())).map(|_| ())
 }
 
 fn backup_all(cfg: &Config, ctx: &mut Ctx) -> Result<()> {

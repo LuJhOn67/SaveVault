@@ -17,6 +17,9 @@ pub struct Game {
     /// Database games don't need it: their install folder is found on its own.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub exe: String,
+    /// Back up even though it counts as online-only (it has a single-player part too).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub backup_online: bool,
 }
 
 #[derive(Serialize, Deserialize, Default)]

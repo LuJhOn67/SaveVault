@@ -138,6 +138,12 @@ enum Cmd {
     /// Before reinstalling Windows: back up every game, get the backups off the Windows drive,
     /// and copy SaveVault (portable, same settings) to <dest>\SaveVault
     LastHope { dest: PathBuf },
+    /// Back up a game even though it counts as online-only (on/off)
+    BackupOnline {
+        name: String,
+        #[arg(action = clap::ArgAction::Set)]
+        on: bool,
+    },
     /// Ctrl+Shift+F5 backs up the game you're playing (on/off)
     Hotkey {
         #[arg(action = clap::ArgAction::Set)]
@@ -254,7 +260,7 @@ fn run(cmd: Cmd) -> Result<()> {
                         }
                     })
                 } else {
-                    backup_one(&cfg, &mut ctx, n, dest.as_deref(), note.as_deref())
+                    backup_one(&cfg, &mut ctx, n, dest.as_deref(), note.as_deref()).map(|_| ())
                 };
                 if let Err(e) = r {
                     eprintln!("  {n}: FAILED: {e:#}");
@@ -354,6 +360,7 @@ fn run(cmd: Cmd) -> Result<()> {
             last_hope(&mut cfg, &mut ctx, &dest)?;
         }
         Cmd::Hotkey { on } => helper::set_hotkey(&mut cfg, on)?,
+        Cmd::BackupOnline { name, on } => set_backup_online(&mut cfg, &name, on)?,
         Cmd::Scan => {
             for (i, c) in scan::scan().iter().enumerate() {
                 println!(

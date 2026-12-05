@@ -65,6 +65,42 @@ pub fn online_only(name: &str, steam: Option<u64>) -> Option<bool> {
     with_cache(|c| c.apps.get(&id).copied())
 }
 
+/// The newest SaveVault release on GitHub, if it's newer than this program: (tag, page URL).
+pub fn newer_release() -> Option<(String, String)> {
+    let mut cmd = Command::new(crate::CURL);
+    cmd.args(["-fsSL", "--max-time", "10", "https://api.github.com/repos/LuJhOn67/SaveVault/releases/latest"]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // no console window
+    }
+    let out = cmd.output().ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+    let tag = v["tag_name"].as_str()?.to_string();
+    let url = v["html_url"].as_str()?.to_string();
+    is_newer(&tag, env!("CARGO_PKG_VERSION")).then_some((tag, url))
+}
+
+/// "v1.2" vs "1.1.0": compares the numbers, missing ones count as 0.
+fn is_newer(tag: &str, current: &str) -> bool {
+    let nums = |s: &str| -> Vec<u32> { s.trim_start_matches(['v', 'V']).split('.').map(|p| p.parse().unwrap_or(0)).collect() };
+    let (a, b) = (nums(tag), nums(current));
+    let n = a.len().max(b.len());
+    let at = |v: &Vec<u32>, i: usize| v.get(i).copied().unwrap_or(0);
+    (0..n).map(|i| (at(&a, i), at(&b, i))).find(|(x, y)| x != y).is_some_and(|(x, y)| x > y)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn release_tags_compare_by_number() {
+        assert!(super::is_newer("v1.2", "1.1.0"));
+        assert!(super::is_newer("v1.10", "1.9.0"));
+        assert!(!super::is_newer("v1.1", "1.1.0"));
+        assert!(!super::is_newer("v1", "1.1.0"));
+    }
+}
+
 fn ask_steam(id: u64) -> Option<bool> {
     let mut cmd = Command::new(crate::CURL);
     cmd.args(["-fsSL", "--max-time", "15"])

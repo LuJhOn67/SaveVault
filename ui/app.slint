@@ -286,6 +286,11 @@ export component AppWindow inherits Window {
     in property <[DiffRow]> compare-rows;
     in property <string> compare-summary;
     in property <bool> comparing;
+    // The chosen game counts as online-only (no backups unless "back up anyway").
+    in property <bool> game-online;
+    in-out property <bool> game-backup-online;
+    // A newer SaveVault is on GitHub ("" = none).
+    in property <string> update-tag;
 
     callback select-game(int);
     callback filter-games(string, int);
@@ -333,6 +338,8 @@ export component AppWindow inherits Window {
     callback check-everything();
     callback ask-compare(int);
     callback compare-with(int);
+    callback set-backup-online(bool);
+    callback open-update();
 
     VerticalLayout {
         padding: 14px;
@@ -384,6 +391,24 @@ export component AppWindow inherits Window {
             Button {
                 text: L.t("Settings", "الإعدادات");
                 clicked => { root.dialog = "settings"; }
+            }
+        }
+
+        if root.update-tag != "": Rectangle {
+            background: Palette.accent-background.transparentize(0.8);
+            border-radius: 6px;
+            HorizontalLayout {
+                padding: 8px;
+                spacing: 10px;
+                T {
+                    text: L.t("SaveVault " + root.update-tag + " is out.", "نزل SaveVault " + root.update-tag + ".");
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                Button {
+                    text: L.t("Download", "نزّله");
+                    clicked => { root.open-update(); }
+                }
             }
         }
 
@@ -667,6 +692,21 @@ export component AppWindow inherits Window {
                 Muted {
                     text: root.locations;
                     wrap: word-wrap;
+                }
+                if root.game-index >= 0 && root.game-online: HorizontalLayout {
+                    spacing: 8px;
+                    Muted {
+                        text: L.t("Online-only game: its progress is on the game's servers, so it isn't backed up.",
+                                  "لعبة أونلاين: تقدمها محفوظ بسيرفرات اللعبة، فما ينسوّالها باكاب.");
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    CheckBox {
+                        text: L.t("Back up anyway", "سوّيلها باكاب");
+                        checked <=> root.game-backup-online;
+                        toggled => { root.set-backup-online(self.checked); }
+                    }
                 }
                 if root.needs-exe: HorizontalLayout {
                     spacing: 8px;

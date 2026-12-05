@@ -248,9 +248,13 @@ pub fn remove_game(cfg: &mut Config, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Rule: online-only games are never backed up, their progress is on the game's servers.
-/// Says so and returns true for those. Unknown (not asked Steam yet) counts as not online.
+/// Rule: online-only games are never backed up, their progress is on the game's servers,
+/// unless the user ticked "back up anyway" for that game. Says so and returns true for those.
+/// Unknown (not asked Steam yet) counts as not online.
 fn skip_online(cfg: &Config, ctx: &mut Ctx, game: &Game) -> bool {
+    if game.backup_online {
+        return false;
+    }
     let steam = if game.db { ctx.both(cfg).ok().and_then(|(db, _)| db.get(&game.name)).and_then(|g| g.steam) } else { None };
     if !crate::online::online_only(&game.name, steam).unwrap_or(false) {
         return false;
@@ -262,10 +266,11 @@ fn skip_online(cfg: &Config, ctx: &mut Ctx, game: &Game) -> bool {
     true
 }
 
-pub fn backup_one(cfg: &Config, ctx: &mut Ctx, name: &str, dest: Option<&Path>, note: Option<&str>) -> Result<()> {
+/// Backs up one game. `Ok(false)` = skipped on purpose (online-only game).
+pub fn backup_one(cfg: &Config, ctx: &mut Ctx, name: &str, dest: Option<&Path>, note: Option<&str>) -> Result<bool> {
     let game = cfg.find(name).with_context(|| format!("no game called {name}"))?;
     if skip_online(cfg, ctx, game) {
-        return Ok(());
+        return Ok(false);
     }
     let src = sources(cfg, ctx, game)?;
     let root = dest.map(|d| d.to_path_buf()).unwrap_or_else(|| cfg.backup_root());
@@ -293,7 +298,14 @@ pub fn backup_one(cfg: &Config, ctx: &mut Ctx, name: &str, dest: Option<&Path>, 
     if dest.is_none() {
         second_copy(cfg, &game.name, &b.path);
     }
-    Ok(())
+    Ok(true)
+}
+
+/// "Back up anyway" for a game counted as online-only (e.g. it has a single-player part too).
+pub fn set_backup_online(cfg: &mut Config, name: &str, on: bool) -> Result<()> {
+    let g = cfg.games.iter_mut().find(|g| g.name.eq_ignore_ascii_case(name)).with_context(|| format!("no game called {name}"))?;
+    g.backup_online = on;
+    cfg.save()
 }
 
 /// Copies a new backup to the second-copy folder. A missing drive only warns: the backup
@@ -531,8 +543,7 @@ pub fn backup_if_changed(cfg: &Config, ctx: &mut Ctx, name: &str, note: Option<&
     if vault::list_backups(&root, &game.name).iter().any(|b| b.manifest.fingerprint.as_deref() == Some(fp.as_str())) {
         return Ok(false);
     }
-    backup_one(cfg, ctx, name, None, note)?;
-    Ok(true)
+    backup_one(cfg, ctx, name, None, note)
 }
 
 /// What the scheduled task runs: back up every game whose saves changed.
@@ -802,7 +813,8 @@ pub fn last_hope(cfg: &mut Config, ctx: &mut Ctx, dest: &Path) -> Result<PathBuf
     let (mut ok, mut bad) = (0, 0);
     for g in cfg.games.clone() {
         match backup_one(cfg, ctx, &g.name, None, None) {
-            Ok(()) => ok += 1,
+            Ok(true) => ok += 1,
+            Ok(false) => {}
             Err(e) => {
                 say!("{}: FAILED: {e:#}", g.name);
                 bad += 1;
@@ -887,10 +899,13 @@ mod tests {
             cfg.games.push(crate::config::Game { name: name.into(), path: t.join("saves").display().to_string(), ..Default::default() });
         }
         let mut ctx = super::Ctx::default();
-        super::backup_one(&cfg, &mut ctx, "Fortnite", None, None).unwrap();
+        assert!(!super::backup_one(&cfg, &mut ctx, "Fortnite", None, None).unwrap());
         assert!(!super::backup_if_changed(&cfg, &mut ctx, "Fortnite", None).unwrap());
         assert!(crate::vault::list_backups(&cfg.backup_root(), "Fortnite").is_empty());
-        super::backup_one(&cfg, &mut ctx, "My Game", None, None).unwrap();
+        // "Back up anyway" lifts the rule for that game.
+        cfg.games[0].backup_online = true;
+        assert!(super::backup_one(&cfg, &mut ctx, "Fortnite", None, None).unwrap());
+        assert!(super::backup_one(&cfg, &mut ctx, "My Game", None, None).unwrap());
         assert_eq!(crate::vault::list_backups(&cfg.backup_root(), "My Game").len(), 1);
         let _ = std::fs::remove_dir_all(&t);
     }

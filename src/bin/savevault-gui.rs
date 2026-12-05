@@ -571,10 +571,13 @@ fn load_game(ui: &AppWindow, idx: i32) {
         let needs_exe = !game.db && game.exe.is_empty();
         let running = s.running.contains(&game.name);
         let steam = info.and_then(|g| g.steam);
-        Some((game.name.clone(), stats, format!("{locations}\n({kind})"), rows, needs_exe, running, steam))
+        let online = (savevault::online::online_only(&game.name, steam).unwrap_or(false), game.backup_online);
+        Some((game.name.clone(), stats, format!("{locations}\n({kind})"), rows, needs_exe, running, steam, online))
     });
     match shown {
-        Some((title, stats, loc, rows, needs_exe, running, steam)) => {
+        Some((title, stats, loc, rows, needs_exe, running, steam, (online, anyway))) => {
+            ui.set_game_online(online);
+            ui.set_game_backup_online(anyway);
             let (cover, has, initial, tint) = cover_of(&title, steam);
             ui.set_game_cover(cover);
             ui.set_game_has_cover(has);
@@ -594,6 +597,7 @@ fn load_game(ui: &AppWindow, idx: i32) {
             ui.set_locations("".into());
             ui.set_needs_exe(false);
             ui.set_game_running(false);
+            ui.set_game_online(false);
             ui.set_backups(ModelRc::new(VecModel::<BackupRow>::default()));
         }
     }
@@ -901,7 +905,7 @@ This can't be undone.", "تمسح باكاب {when}؟
             move || {
                 let cfg = Config::load()?;
                 let mut ctx = Ctx::default();
-                savevault::backup_one(&cfg, &mut ctx, &name, None, (!note.trim().is_empty()).then_some(note.as_str()))
+                savevault::backup_one(&cfg, &mut ctx, &name, None, (!note.trim().is_empty()).then_some(note.as_str())).map(|_| ())
             },
             |ui, ()| refresh(ui),
         );
@@ -919,7 +923,8 @@ This can't be undone.", "تمسح باكاب {when}؟
                 let (mut ok, mut bad) = (0, 0);
                 for g in &cfg.games {
                     match savevault::backup_one(&cfg, &mut ctx, &g.name, None, None) {
-                        Ok(()) => ok += 1,
+                        Ok(true) => ok += 1,
+                        Ok(false) => {}
                         Err(e) => {
                             say!("{}: FAILED: {e:#}", g.name);
                             bad += 1;
@@ -1476,6 +1481,39 @@ This can't be undone.", "تمسح باكاب {when}؟
             err(&ui, e);
         }
         refresh(&ui);
+    });
+
+    let w = ui.as_weak();
+    ui.on_set_backup_online(move |on| {
+        let ui = w.unwrap();
+        let i = ui.get_game_index();
+        let r = st(|s| match usize::try_from(i).ok().and_then(|i| s.cfg.games.get(i)).map(|g| g.name.clone()) {
+            Some(name) => savevault::set_backup_online(&mut s.cfg, &name, on),
+            None => Ok(()),
+        });
+        if let Err(e) = r {
+            err(&ui, e);
+        }
+    });
+
+    // Tell about a newer release once per start; no internet = no banner.
+    let update_url: std::sync::Arc<std::sync::Mutex<String>> = Default::default();
+    {
+        let weak = ui.as_weak();
+        let url = update_url.clone();
+        std::thread::spawn(move || {
+            if let Some((tag, page)) = savevault::online::newer_release() {
+                if let Ok(mut u) = url.lock() {
+                    *u = page;
+                }
+                let _ = weak.upgrade_in_event_loop(move |ui| ui.set_update_tag(tag.into()));
+            }
+        });
+    }
+    ui.on_open_update(move || {
+        if let Ok(u) = update_url.lock() {
+            explorer(&u);
+        }
     });
 
     let w = ui.as_weak();
