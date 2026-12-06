@@ -1010,8 +1010,12 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         title: L.t("Add a game by its save folder", "ضيف لعبة من مجلد سيفاتها");
-        panel-height: 300px;
-        Muted { text: L.t("For games that aren't in the database.", "للألعاب اللي مو موجودة بقاعدة البيانات."); }
+        panel-height: 340px;
+        Muted {
+            text: L.t("For games that aren't in the database. A portable emulator (RPCS3, PCSX2, Yuzu...)? Pick its own folder: its saves are found inside it.",
+                "للألعاب اللي مو موجودة بقاعدة البيانات. عندك محاكي پورتابل (RPCS3، PCSX2، Yuzu...)؟ اختار مجلده نفسه، وسيفاته تنلكه داخله.");
+            wrap: word-wrap;
+        }
         Heading { text: L.t("Game name", "اسم اللعبة"); }
         LineEdit { text <=> root.folder-name; }
         Heading { text: L.t("Save folder (or a single save file)", "مجلد السيفات (أو ملف سيف واحد)"); }

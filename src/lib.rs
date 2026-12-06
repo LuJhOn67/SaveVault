@@ -3,6 +3,7 @@ pub mod log;
 pub mod app;
 pub mod config;
 pub mod db;
+pub mod emulators;
 pub mod menu;
 pub mod paths;
 pub mod registry;

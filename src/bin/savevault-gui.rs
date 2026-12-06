@@ -1236,9 +1236,11 @@ This can't be undone.", "تمسح باكاب {when}؟
     let w = ui.as_weak();
     ui.on_browse_save_folder(move || {
         let ui = w.unwrap();
-        if let Some(p) = pick_folder(&tr!("Pick the game's save folder", "اختار مجلد سيفات اللعبة")) {
+        if let Some(p) = pick_folder(&tr!("Pick the game's save folder (or the emulator's folder)", "اختار مجلد سيفات اللعبة (أو مجلد المحاكي)")) {
             if ui.get_folder_name().is_empty() {
-                if let Some(n) = p.file_name() {
+                if let Some((emu, _)) = savevault::emulators::portable(&p) {
+                    ui.set_folder_name(emu.into());
+                } else if let Some(n) = p.file_name() {
                     ui.set_folder_name(n.to_string_lossy().to_string().into());
                 }
             }

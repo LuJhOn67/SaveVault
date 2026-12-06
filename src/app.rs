@@ -202,16 +202,26 @@ pub fn add_game(cfg: &mut Config, name: &str, path: &str) -> Result<()> {
     if !real.exists() {
         bail!("{} doesn't exist", real.display());
     }
-    let real = std::fs::canonicalize(&real).map(strip_unc).unwrap_or(real);
+    let mut real = std::fs::canonicalize(&real).map(strip_unc).unwrap_or(real);
+    // A portable emulator's own folder: back up its save folder, and watch the emulator itself.
+    let mut exe = String::new();
+    if let Some((emu, saves)) = crate::emulators::portable(&real) {
+        say!("{}", crate::tr!("{emu} folder: saves are in {}", "مجلد {emu}: السيفات بـ {}", saves.display()));
+        exe = paths::tokenize(&real);
+        real = saves;
+    }
     let token = paths::tokenize(&real);
     match cfg.index_of(name) {
         Some(i) => {
             cfg.games[i].path = token;
             cfg.games[i].db = false;
+            if !exe.is_empty() {
+                cfg.games[i].exe = exe;
+            }
             say!("Updated {name}: {}", real.display());
         }
         None => {
-            cfg.games.push(Game { name: name.to_string(), path: token, db: false, ..Default::default() });
+            cfg.games.push(Game { name: name.to_string(), path: token, db: false, exe, ..Default::default() });
             say!("Added {name}: {}", real.display());
         }
     }

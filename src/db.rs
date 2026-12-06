@@ -80,6 +80,11 @@ fn wanted(e: &Option<RawEntry>) -> bool {
     here && useful
 }
 
+/// Linux-only paths (`<xdg...>`, hidden folders in home) are dropped on Windows.
+pub(crate) fn here(p: &str) -> bool {
+    cfg!(target_os = "linux") || (!p.contains("<xdg") && !p.starts_with("<home>/."))
+}
+
 pub fn parse_manifest(text: &str) -> Result<Db> {
     let raw: BTreeMap<String, RawGame> = serde_yaml::from_str(text).context("the game database file is broken")?;
     let mut db = Db { updated: chrono::Local::now().to_rfc3339(), ..Default::default() };
@@ -92,7 +97,7 @@ pub fn parse_manifest(text: &str) -> Result<Db> {
         let mut files: Vec<String> = g
             .files
             .iter()
-            .filter(|(p, e)| wanted(e) && (cfg!(target_os = "linux") || (!p.contains("<xdg") && !p.starts_with("<home>/."))))
+            .filter(|(p, e)| wanted(e) && here(p))
             .map(|(p, _)| p.clone())
             .collect();
         let registry: Vec<String> = g.registry.iter().filter(|(_, e)| wanted(e)).map(|(k, _)| k.clone()).collect();
@@ -132,7 +137,9 @@ pub fn load() -> Result<Option<Db>> {
         return Ok(None);
     }
     let text = fs::read_to_string(&p)?;
-    Ok(Some(serde_json::from_str(&text).with_context(|| format!("{} is broken, run: savevault db update", p.display()))?))
+    let mut db: Db = serde_json::from_str(&text).with_context(|| format!("{} is broken, run: savevault db update", p.display()))?;
+    crate::emulators::add_to(&mut db);
+    Ok(Some(db))
 }
 
 /// Downloads the newest manifest and saves the converted database.
@@ -153,7 +160,8 @@ pub fn update() -> Result<Db> {
     }
     let text = fs::read_to_string(&tmp);
     let _ = fs::remove_file(&tmp);
-    let db = parse_manifest(&text?)?;
+    let mut db = parse_manifest(&text?)?;
+    crate::emulators::add_to(&mut db);
     let out = location();
     let part = out.with_extension("json.part");
     fs::write(&part, serde_json::to_string(&db)?)?;
