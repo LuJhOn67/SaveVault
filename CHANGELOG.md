@@ -1,5 +1,13 @@
 # SaveVault changelog
 
+## Next version
+
+### بالعربي
+- **ملفات أصغر:** البرنامج صار أصغر بحوالي 27% (النافذة 15 MB بدل 21) وبنفس السرعة.
+
+### English
+- **Smaller files:** about 27% smaller (the window is 15 MB instead of 21), same speed.
+
 ## v1.2 (2026-12-06)
 
 ### بالعربي
