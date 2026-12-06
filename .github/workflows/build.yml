@@ -1,5 +1,6 @@
 # Builds and tests Windows + Linux on every push. When a release is published,
-# a separate job attaches the built files to it (SaveVault-<tag>.zip, SaveVault-<tag>-linux-x86_64.tar.gz).
+# a separate job attaches the built files to it: SaveVault-<tag>.zip, SaveVault-<tag>-setup.exe,
+# SaveVault-<tag>-linux-x86_64.tar.gz and SaveVault-<tag>-amd64.deb.
 name: Build
 
 on:
@@ -53,6 +54,15 @@ jobs:
           Copy-Item target/release/savevault.exe pkg/savevault-cli.exe
           Compress-Archive pkg/* "SaveVault-$env:TAG.zip"
 
+      - name: Installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc /Q "/DAppVersion=$env:TAG" installer/savevault.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -63,12 +73,20 @@ jobs:
           cp ui/icon.png "$d/"
           tar -czf "SaveVault-$TAG-linux-x86_64.tar.gz" "$d"
 
+      - name: Package (.deb)
+        if: runner.os == 'Linux'
+        run: |
+          cargo install cargo-deb --locked --version 3.8.0
+          cargo deb --no-build --output "SaveVault-$TAG-amd64.deb"
+
       - uses: actions/upload-artifact@v4
         with:
           name: SaveVault-${{ runner.os }}
           path: |
             SaveVault-*.zip
+            SaveVault-*-setup.exe
             SaveVault-*.tar.gz
+            SaveVault-*.deb
 
   # Only this job can write, and it runs no third-party code.
   release:
@@ -85,4 +103,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: gh release upload "$TAG" SaveVault-*.zip SaveVault-*.tar.gz --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" SaveVault-*.zip SaveVault-*-setup.exe SaveVault-*.tar.gz SaveVault-*.deb --clobber --repo "$GITHUB_REPOSITORY"

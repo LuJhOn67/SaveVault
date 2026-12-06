@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=SaveVault
+Comment=Back up and restore game saves
+Exec=savevault-gui
+Icon=savevault
+Categories=Game;Utility;

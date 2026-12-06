@@ -3,6 +3,19 @@ name = "savevault"
 version = "1.2.0"
 edition = "2021"
 description = "Back up game saves, move them anywhere, and put them back"
+repository = "https://github.com/LuJhOn67/SaveVault"
+
+# Linux .deb (CI: cargo deb --no-build). The CLI is `savevault`, the window `savevault-gui`.
+[package.metadata.deb]
+maintainer = "SaveVault <https://github.com/LuJhOn67/SaveVault/issues>"
+section = "games"
+extended-description = "Backs up game saves (50,000+ games known) to zip files or snapshots, and restores them where the game reads them. Finds Steam games played through Proton."
+assets = [
+    ["target/release/savevault", "usr/bin/", "755"],
+    ["target/release/savevault-gui", "usr/bin/", "755"],
+    ["installer/savevault.desktop", "usr/share/applications/", "644"],
+    ["ui/icon.png", "usr/share/pixmaps/savevault.png", "644"],
+]
 
 [dependencies]
 aes = "0.8" # already used by zip; AES-128-CBC for souls saves
