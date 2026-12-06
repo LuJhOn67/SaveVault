@@ -439,6 +439,21 @@ fn refresh(ui: &AppWindow) {
     fetch_covers(ui);
 }
 
+/// Fills the emulator dialog: the Switch/3DS emulators found and how many games each has.
+fn show_emus(ui: &AppWindow) {
+    let list = st(|s| savevault::emulators::installs(&s.cfg));
+    ui.set_emu_text(savevault::emulators::report(&list).join("\n").into());
+    let names: Vec<SharedString> = list.iter().enumerate().map(|(n, i)| SharedString::from(format!("{}) {}", n + 1, i.emu))).collect();
+    let last = names.len() as i32 - 1;
+    if ui.get_emu_from() > last {
+        ui.set_emu_from(0);
+    }
+    if ui.get_emu_to() > last {
+        ui.set_emu_to(last.clamp(0, 1));
+    }
+    ui.set_emu_names(ModelRc::new(VecModel::from(names)));
+}
+
 /// Fills the souls dialog: accounts, save folders, and the games to pick from.
 fn show_souls(ui: &AppWindow) {
     ui.set_souls_text(savevault::souls::report().join("\n").into());
@@ -1311,6 +1326,27 @@ This can't be undone.", "تمسح باكاب {when}؟
             &tr!("moving the save", "دا أنقل السيف"),
             move || savevault::souls::move_save(&g.short, None, None, swap),
             |ui, ()| show_souls(ui),
+        );
+    });
+
+    let w = ui.as_weak();
+    ui.on_open_emu_move(move || {
+        let ui = w.unwrap();
+        show_emus(&ui);
+        ui.set_dialog("emu-move".into());
+    });
+
+    let w = ui.as_weak();
+    ui.on_emu_move(move |from, to| {
+        let ui = w.unwrap();
+        let (cfg_backups, list) = st(|s| (s.cfg.backup_root(), savevault::emulators::installs(&s.cfg)));
+        let mut list = list.into_iter().map(Some).collect::<Vec<_>>();
+        let (Some(Some(f)), Some(Some(t))) = (list.get_mut(from.max(0) as usize).map(Option::take), list.get_mut(to.max(0) as usize).map(Option::take)) else { return };
+        run_bg(
+            &ui,
+            &tr!("moving the saves", "دا أنقل السيفات"),
+            move || savevault::emulators::move_saves(&f, &t, &cfg_backups),
+            |ui, ()| show_emus(ui),
         );
     });
 

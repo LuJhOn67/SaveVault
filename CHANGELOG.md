@@ -5,10 +5,12 @@
 ### بالعربي
 - **ملفات أصغر:** البرنامج صار أصغر بحوالي 27% (النافذة 15 MB بدل 21) وبنفس السرعة.
 - **دعم المحاكيات:** PCSX2 (PS2) و RPCS3 (PS3) و shadPS4 (PS4) و Eden و Yuzu و Suyu و Sudachi و Citron و Ryujinx (سويتش) و DuckStation و Dolphin و PPSSPP و Cemu و Azahar/Lime3DS/Citra و Xenia و Vita3K و RetroArch، بالويندوز واللينكس (وياه Flatpak). ينسوالهم باكاب للسيفات بس، مو للألعاب المنصّبة. المحاكي الپورتابل: دوس "ضيف بالمجلد" واختار مجلد المحاكي نفسه.
+- **نقل السيفات بين المحاكيات:** الإعدادات ← المحاكيات ← انقل السيفات... (أو `savevault emu-move`). من Yuzu أو Ryujinx لـ Eden وبالعكس، ومن Citra لـ Azahar، وغيرهم لنفس الجهاز. السيفات القديمة بالمحاكي الثاني تنحفظ أول.
 
 ### English
 - **Smaller files:** about 27% smaller (the window is 15 MB instead of 21), same speed.
 - **Emulator support:** PCSX2 (PS2), RPCS3 (PS3), shadPS4 (PS4), Eden, Yuzu, Suyu, Sudachi, Citron and Ryujinx (Switch), DuckStation, Dolphin, PPSSPP, Cemu, Azahar/Lime3DS/Citra, Xenia, Vita3K and RetroArch, on Windows and Linux (Flatpak too). Only saves are backed up, not installed games. Portable emulator: press "Add by folder" and pick the emulator's own folder.
+- **Move saves between emulators:** Settings → Emulators → Move saves... (or `savevault emu-move`). Yuzu or Ryujinx to Eden and back, Citra to Azahar, and others of the same console. Saves already in the target are kept first.
 
 ## v1.2 (2026-12-06)
 

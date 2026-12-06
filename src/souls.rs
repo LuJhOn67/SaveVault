@@ -242,7 +242,7 @@ pub fn move_save(game: &str, from: Option<u64>, to: Option<u64>, swap: bool) -> 
     Ok(())
 }
 
-fn copy_dir(from: &Path, to: &Path, keep: impl Fn(&str) -> bool + Copy) -> Result<()> {
+pub(crate) fn copy_dir(from: &Path, to: &Path, keep: impl Fn(&str) -> bool + Copy) -> Result<()> {
     std::fs::create_dir_all(to)?;
     for e in std::fs::read_dir(from)?.flatten() {
         let n = e.file_name().to_string_lossy().into_owned();

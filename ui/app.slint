@@ -349,6 +349,12 @@ export component AppWindow inherits Window {
     callback open-souls();
     callback souls-move(int, bool);
     callback souls-swap-file();
+    in property <string> emu-text;
+    in property <[string]> emu-names;
+    in-out property <int> emu-from;
+    in-out property <int> emu-to: 1;
+    callback open-emu-move();
+    callback emu-move(int, int);
     callback set-hotkey(bool);
     callback choose-mirror();
     callback mirror-off();
@@ -1344,6 +1350,20 @@ export component AppWindow inherits Window {
                         clicked => { root.open-souls(); }
                     }
                 }
+                Heading { text: L.t("Emulators", "المحاكيات"); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Muted {
+                        text: L.t("Move saves from one Switch or 3DS emulator to another (Yuzu → Eden, Ryujinx → Eden, Citra → Azahar...).", "انقل السيفات من محاكي سويتش أو 3DS لمحاكي ثاني (مثلاً من Yuzu أو Ryujinx لـ Eden، أو من Citra لـ Azahar).");
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: L.t("Move saves...", "انقل السيفات...");
+                        clicked => { root.open-emu-move(); }
+                    }
+                }
                 Heading { text: L.t("Extra folders where you install games", "مجلدات ثانية تنصّب بيها ألعاب"); }
                 Muted {
                     text: L.t("Steam, Epic and GOG are found on their own. ", "Steam و Epic و GOG يلكاها وحده. ") + root.roots-text;
@@ -1510,6 +1530,58 @@ export component AppWindow inherits Window {
             Button {
                 text: L.t("Close", "سد");
                 clicked => { root.dialog = ""; }
+            }
+        }
+    }
+
+    if root.dialog == "emu-move": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Move saves between emulators", "انقل السيفات بين المحاكيات");
+        panel-width: 780px;
+        panel-height: 520px;
+        Muted {
+            text: L.t("Copies every game's save to the other emulator. Saves already there are kept first in the backups folder (\"Emulator moves\"). Close both emulators first.",
+                      "ينسخ سيف كل لعبة للمحاكي الثاني. السيفات اللي هناك تنحفظ أول بمجلد الباكابات (\"Emulator moves\"). سد المحاكيين قبل.");
+            wrap: word-wrap;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            T {
+                text: root.emu-text;
+                font-family: "Consolas";
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            T { text: L.t("From", "من"); vertical-alignment: center; }
+            ComboBox {
+                width: 250px;
+                model: root.emu-names;
+                current-index <=> root.emu-from;
+                enabled: root.emu-names.length > 0;
+            }
+            T { text: L.t("to", "إلى"); vertical-alignment: center; }
+            ComboBox {
+                width: 250px;
+                model: root.emu-names;
+                current-index <=> root.emu-to;
+                enabled: root.emu-names.length > 0;
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Close", "سد");
+                clicked => { root.dialog = ""; }
+            }
+            Button {
+                text: L.t("Move", "انقل");
+                primary: true;
+                enabled: root.emu-names.length > 1 && root.emu-from != root.emu-to && !root.busy;
+                clicked => { root.emu-move(root.emu-from, root.emu-to); }
             }
         }
     }

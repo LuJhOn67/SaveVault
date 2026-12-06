@@ -128,6 +128,13 @@ enum Cmd {
         #[command(subcommand)]
         cmd: Option<SoulsCmd>,
     },
+    /// Copy saves from one Switch or 3DS emulator to another (Yuzu -> Eden, Ryujinx -> Eden, Citra -> Azahar...). Alone it lists them
+    EmuMove {
+        /// Number from the list
+        from: Option<usize>,
+        /// Number from the list
+        to: Option<usize>,
+    },
     /// Read every backup and make sure it can be restored (one game, or --all)
     Check {
         name: Option<String>,
@@ -547,6 +554,21 @@ fn run(cmd: Cmd) -> Result<()> {
                 None => savevault::souls::active_account().context("couldn't tell which Steam account is signed in; use --to <SteamID64>")?,
             };
             savevault::souls::swap_file(&file, to, from, out.as_deref(), true)?;
+        }
+        Cmd::EmuMove { from, to } => {
+            let list = savevault::emulators::installs(&cfg);
+            match (from, to) {
+                (Some(f), Some(t)) => {
+                    let pick = |n: usize| list.get(n.wrapping_sub(1)).with_context(|| format!("no emulator number {n} (emu-move alone lists them)"));
+                    savevault::emulators::move_saves(pick(f)?, pick(t)?, &cfg.backup_root())?;
+                }
+                _ => {
+                    for l in savevault::emulators::report(&list) {
+                        println!("{l}");
+                    }
+                    println!("savevault emu-move <from> <to>");
+                }
+            }
         }
         Cmd::Running => {
             let marks = watch::game_marks(&cfg, &mut ctx);

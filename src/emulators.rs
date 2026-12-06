@@ -2,7 +2,11 @@
 //! Added on top of the game database, so they survive `db update`.
 //! A path that doesn't exist on this PC is simply not found, so extra candidates are harmless.
 
+use crate::config::Config;
 use crate::db::{Db, DbGame};
+use crate::{paths, resolve, say};
+use anyhow::{bail, Context, Result};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 pub struct Emu {
@@ -153,9 +157,332 @@ pub fn portable(dir: &Path) -> Option<(&'static str, PathBuf)> {
     })
 }
 
+// ------------------------------------------------------------------ moving saves between emulators
+// Switch: the Yuzu family keeps `nand/user/save/0000000000000000/<profile>/<title ID>/`;
+// Ryujinx keeps `bis/user/save/<save ID>/0/` and finds them through its index (imkvdb.arc).
+// 3DS: Citra, Lime3DS and Azahar share `sdmc/Nintendo 3DS/<id0>/<id1>/title/<high>/<low>/data/`.
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Layout {
+    Yuzu,
+    Ryujinx,
+    N3ds,
+}
+
+pub struct Install {
+    pub emu: String,
+    pub layout: Layout,
+    pub root: PathBuf,
+}
+
+impl Install {
+    fn console(&self) -> &'static str {
+        if self.layout == Layout::N3ds { "3DS" } else { "Switch" }
+    }
+}
+
+fn layout_of(p: &Path) -> Option<Layout> {
+    let s = p.to_string_lossy().replace('\\', "/").to_lowercase();
+    if s.ends_with("/nand/user/save") {
+        Some(Layout::Yuzu)
+    } else if s.ends_with("/bis/user/save") {
+        Some(Layout::Ryujinx)
+    } else if s.ends_with("/sdmc/nintendo 3ds") {
+        Some(Layout::N3ds)
+    } else {
+        None
+    }
+}
+
+/// Switch and 3DS emulators on this PC, plus folder games that point at one (portable installs).
+pub fn installs(cfg: &Config) -> Vec<Install> {
+    let extra: Vec<PathBuf> = cfg.roots.iter().map(PathBuf::from).collect();
+    let env = resolve::Env::new(&extra);
+    let mut out: Vec<Install> = Vec::new();
+    let mut add = |emu: &str, root: PathBuf| {
+        if let Some(layout) = layout_of(&root) {
+            if !out.iter().any(|i| resolve::key(&i.root) == resolve::key(&root)) {
+                out.push(Install { emu: emu.to_string(), layout, root });
+            }
+        }
+    };
+    for e in EMUS {
+        let files: Vec<String> = e
+            .files
+            .iter()
+            .filter(|f| crate::db::here(f))
+            .filter_map(|f| match f.find("/sdmc/Nintendo 3DS/") {
+                Some(i) => Some(f[..i + "/sdmc/Nintendo 3DS".len()].to_string()),
+                None => (f.ends_with("/nand/user/save") || f.ends_with("/bis/user/save")).then(|| f.to_string()),
+            })
+            .collect();
+        if files.is_empty() {
+            continue;
+        }
+        let g = DbGame { name: e.name.into(), files, registry: vec![], install_dirs: vec![e.name.into(), e.exe.into()], steam: None };
+        for s in env.resolve(&g).items {
+            add(e.name, s.path);
+        }
+    }
+    for g in cfg.games.iter().filter(|g| !g.db && !g.path.is_empty()) {
+        add(&g.name, paths::expand(&g.path));
+    }
+    out
+}
+
+fn dirs(p: &Path) -> Vec<(String, PathBuf)> {
+    let mut v: Vec<(String, PathBuf)> = std::fs::read_dir(p)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| (e.file_name().to_string_lossy().into_owned(), e.path()))
+        .collect();
+    v.sort();
+    v
+}
+
+fn hex(s: &str, n: usize) -> bool {
+    s.len() == n && s.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
+fn not_empty(p: &Path) -> bool {
+    p.read_dir().is_ok_and(|mut d| d.next().is_some())
+}
+
+/// Ryujinx's save index: (program ID, user ID, save type, save ID) for every save.
+fn ryujinx_index(b: &[u8]) -> Result<Vec<(u64, [u8; 16], u8, u64)>> {
+    let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize);
+    let u64_at = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
+    if b.get(0..4) != Some(b"IMKV") {
+        bail!("Ryujinx's save index isn't in the format SaveVault knows");
+    }
+    let n = u32_at(8).context("Ryujinx's save index is cut short")?;
+    let mut out = Vec::new();
+    let mut o = 12;
+    for _ in 0..n {
+        let (Some(ks), Some(vs)) = (u32_at(o + 4), u32_at(o + 8)) else { bail!("Ryujinx's save index is cut short") };
+        if b.get(o..o + 4) != Some(b"IMEN") || ks < 0x21 || vs < 8 || b.len() < o + 12 + ks + vs {
+            bail!("Ryujinx's save index isn't in the format SaveVault knows");
+        }
+        let (k, v) = (o + 12, o + 12 + ks);
+        out.push((u64_at(k), b[k + 8..k + 24].try_into().unwrap(), b[k + 0x20], u64_at(v)));
+        o = v + vs;
+    }
+    Ok(out)
+}
+
+/// Each game's save folder(s), keyed by title ID (3DS: `high/low`), and the folder new games go into.
+fn saves(i: &Install) -> Result<(BTreeMap<String, Vec<PathBuf>>, Option<PathBuf>)> {
+    let mut titles: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    match i.layout {
+        Layout::Yuzu => {
+            // The profile with the most games; the all-zero one is not a user.
+            let count = |p: &Path| dirs(p).iter().filter(|(n, _)| hex(n, 16)).count();
+            let profile = dirs(&i.root.join("0000000000000000"))
+                .into_iter()
+                .filter(|(n, _)| hex(n, 32) && n.bytes().any(|c| c != b'0'))
+                .max_by_key(|(_, p)| count(p));
+            let Some((_, profile)) = profile else { return Ok((titles, None)) };
+            for (n, p) in dirs(&profile).into_iter().filter(|(n, _)| hex(n, 16)) {
+                titles.insert(n.to_uppercase(), vec![p]);
+            }
+            Ok((titles, Some(profile)))
+        }
+        Layout::Ryujinx => {
+            let index = i.root.ancestors().nth(2).map(|bis| bis.join("system/save/8000000000000000/0/imkvdb.arc"));
+            let Some(Ok(b)) = index.map(std::fs::read) else { return Ok((titles, None)) };
+            let entries: Vec<_> = ryujinx_index(&b)?.into_iter().filter(|e| e.2 == 1).collect();
+            // The user with the most saves.
+            let user = entries.iter().map(|e| e.1).max_by_key(|u| entries.iter().filter(|e| e.1 == *u).count());
+            for (program, _, _, id) in entries.iter().filter(|e| Some(e.1) == user) {
+                let dir = i.root.join(format!("{id:016x}"));
+                let parts: Vec<PathBuf> = ["0", "1"].iter().map(|s| dir.join(s)).filter(|p| p.is_dir()).collect();
+                if !parts.is_empty() {
+                    titles.insert(format!("{program:016X}"), parts);
+                }
+            }
+            Ok((titles, None))
+        }
+        Layout::N3ds => {
+            let mut best: Option<(usize, PathBuf)> = None;
+            for (_, id0) in dirs(&i.root) {
+                for (_, id1) in dirs(&id0) {
+                    let t = id1.join("title");
+                    let mut n = 0;
+                    for (high, hp) in dirs(&t) {
+                        for (low, lp) in dirs(&hp) {
+                            if lp.join("data").is_dir() {
+                                titles.entry(format!("{}/{}", high.to_lowercase(), low.to_lowercase())).or_insert_with(|| vec![lp.join("data")]);
+                                n += 1;
+                            }
+                        }
+                    }
+                    if best.as_ref().is_none_or(|b| n > b.0) {
+                        best = Some((n, t));
+                    }
+                }
+            }
+            Ok((titles, best.map(|b| b.1)))
+        }
+    }
+}
+
+/// One line per emulator, numbered from 1, with how many games have saves in it.
+pub fn report(list: &[Install]) -> Vec<String> {
+    if list.is_empty() {
+        return vec![crate::tr!("No Switch or 3DS emulator found.", "ما لكيت محاكي سويتش أو 3DS.").to_string()];
+    }
+    list.iter()
+        .enumerate()
+        .map(|(n, i)| {
+            let games = match saves(i) {
+                Ok((t, _)) => crate::tr!("{} games", "{} لعبة", t.len()),
+                Err(e) => format!("{e:#}"),
+            };
+            format!("{}) {} ({}): {} - {games}", n + 1, i.emu, i.console(), i.root.display())
+        })
+        .collect()
+}
+
+/// Copies every game's save from one emulator to another of the same console.
+/// Saves already in the target are first copied to `<backups>/Emulator moves/<time>/`.
+pub fn move_saves(from: &Install, to: &Install, backups: &Path) -> Result<()> {
+    if resolve::key(&from.root) == resolve::key(&to.root) {
+        bail!("{}", crate::tr!("pick two different emulators", "اختار محاكيين مختلفين"));
+    }
+    if from.console() != to.console() {
+        bail!("{}", crate::tr!("{} saves don't work on a {} emulator", "سيفات {} ما تشتغل على محاكي {}", from.console(), to.console()));
+    }
+    let (src, _) = saves(from)?;
+    let (dst, new_dir) = saves(to)?;
+    if src.is_empty() {
+        bail!("{}", crate::tr!("{} has no saves", "{} ما بيه سيفات", from.emu));
+    }
+    let keep = backups.join("Emulator moves").join(chrono::Local::now().format("%Y-%m-%d_%H-%M-%S").to_string());
+    let (mut moved, mut missing) = (0, Vec::new());
+    let done = (|| -> Result<()> {
+        for (title, s) in &src {
+            let s = &s[0];
+            if !not_empty(s) {
+                continue;
+            }
+            let targets: Vec<PathBuf> = match (dst.get(title), to.layout, &new_dir) {
+                (Some(t), _, _) => t.clone(),
+                (None, Layout::Yuzu, Some(p)) => vec![p.join(title)],
+                (None, Layout::N3ds, Some(p)) => vec![p.join(title.replace('/', std::path::MAIN_SEPARATOR_STR)).join("data")],
+                // 3DS target with no saves yet: same id folders as the source.
+                (None, Layout::N3ds, None) => match s.strip_prefix(&from.root) {
+                    Ok(rel) => vec![to.root.join(rel)],
+                    Err(_) => continue,
+                },
+                _ => {
+                    missing.push(title.clone());
+                    continue;
+                }
+            };
+            for (n, t) in targets.iter().enumerate() {
+                if not_empty(t) {
+                    crate::souls::copy_dir(t, &keep.join(&to.emu).join(title.replace('/', "-")).join(n.to_string()), |_| true)?;
+                    std::fs::remove_dir_all(t).with_context(|| format!("can't empty {}", t.display()))?;
+                }
+                crate::souls::copy_dir(s, t, |_| true)?;
+            }
+            moved += 1;
+        }
+        Ok(())
+    })();
+    say!("{}", crate::tr!("Copied {moved} game saves from {} to {}.", "انسخت سيفات {moved} لعبة من {} لـ {}.", from.emu, to.emu));
+    // Said even after an error, so the saves that were replaced can be found.
+    if keep.exists() {
+        say!("{}", crate::tr!("The saves that were there are kept in {}", "السيفات اللي جانت هناك محفوظة بـ {}", keep.display()));
+    }
+    done?;
+    if !missing.is_empty() {
+        let why = match (to.layout, &new_dir) {
+            (Layout::Ryujinx, _) => crate::tr!(
+                "Ryujinx only takes saves of games started in it once. Start these once, close it, and move again: {}",
+                "Ryujinx ياخذ بس سيفات الألعاب اللي اشتغلت بيه مرة. شغّل هذني مرة، سده، وانقل مرة ثانية: {}",
+                missing.join(", ")
+            ),
+            _ => crate::tr!(
+                "{} has no user profile yet. Start any game in it once, close it, and move again.",
+                "{} بعده ما بيه بروفايل. شغّل أي لعبة بيه مرة، سده، وانقل مرة ثانية.",
+                to.emu
+            ),
+        };
+        say!("{why}");
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn put(p: &Path, text: &str) {
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+
+    /// One IMEN entry the way LibHac lays it out: 0x40-byte key, 0x40-byte value.
+    fn imen(program: u64, user: u8, kind: u8, id: u64) -> Vec<u8> {
+        let mut e = b"IMEN".to_vec();
+        e.extend(0x40u32.to_le_bytes());
+        e.extend(0x40u32.to_le_bytes());
+        let mut k = [0u8; 0x40];
+        k[..8].copy_from_slice(&program.to_le_bytes());
+        k[8] = user;
+        k[0x20] = kind;
+        let mut v = [0u8; 0x40];
+        v[..8].copy_from_slice(&id.to_le_bytes());
+        e.extend(k);
+        e.extend(v);
+        e
+    }
+
+    #[test]
+    fn switch_saves_go_yuzu_to_ryujinx_and_eden() {
+        let d = std::env::temp_dir().join(format!("sv-emumove-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let yuzu = d.join("yuzu/nand/user/save");
+        put(&yuzu.join("0000000000000000/A1B2C3D4E5F60718293A4B5C6D7E8F90/0100F2C0115B6000/save.dat"), "zelda");
+        put(&yuzu.join("0000000000000000/A1B2C3D4E5F60718293A4B5C6D7E8F90/01006F8002326000/save.dat"), "acnh");
+        // Ryujinx knows only the first game; its old save there must be kept aside.
+        let ryu = d.join("Ryujinx/bis/user/save");
+        let mut idx = b"IMKV".to_vec();
+        idx.extend(0u32.to_le_bytes());
+        idx.extend(2u32.to_le_bytes());
+        idx.extend(imen(0x0100F2C0115B6000, 1, 1, 1));
+        idx.extend(imen(0x0100000000001000, 0, 0, 2)); // a system save: ignored
+        put(&d.join("Ryujinx/bis/system/save/8000000000000000/0/imkvdb.arc"), "");
+        std::fs::write(d.join("Ryujinx/bis/system/save/8000000000000000/0/imkvdb.arc"), &idx).unwrap();
+        put(&ryu.join("0000000000000001/0/old.dat"), "old");
+        let eden = d.join("eden/nand/user/save");
+        std::fs::create_dir_all(eden.join("0000000000000000/FFFFFFFFFFFFFFFF0000000000000001")).unwrap();
+
+        let inst = |root: &Path| Install { emu: "x".into(), layout: layout_of(root).unwrap(), root: root.to_path_buf() };
+        let keep = d.join("backups");
+        move_saves(&inst(&yuzu), &inst(&ryu), &keep).unwrap();
+        assert_eq!(std::fs::read_to_string(ryu.join("0000000000000001/0/save.dat")).unwrap(), "zelda");
+        assert!(!ryu.join("0000000000000001/0/old.dat").exists());
+        let kept = std::fs::read_dir(keep.join("Emulator moves")).unwrap().next().unwrap().unwrap().path();
+        assert_eq!(std::fs::read_to_string(kept.join("x/0100F2C0115B6000/0/old.dat")).unwrap(), "old");
+
+        move_saves(&inst(&ryu), &inst(&eden), &keep).unwrap();
+        assert_eq!(std::fs::read_to_string(eden.join("0000000000000000/FFFFFFFFFFFFFFFF0000000000000001/0100F2C0115B6000/save.dat")).unwrap(), "zelda");
+        move_saves(&inst(&yuzu), &inst(&eden), &keep).unwrap();
+        assert!(eden.join("0000000000000000/FFFFFFFFFFFFFFFF0000000000000001/01006F8002326000/save.dat").exists());
+
+        let n3ds = d.join("Citra/sdmc/Nintendo 3DS");
+        put(&n3ds.join("0000/1111/title/00040000/00055D00/data/00000001/main"), "pokemon");
+        let azahar = d.join("Azahar/sdmc/Nintendo 3DS");
+        std::fs::create_dir_all(&azahar).unwrap();
+        assert!(move_saves(&inst(&n3ds), &inst(&eden), &keep).is_err(), "3DS saves never go to a Switch emulator");
+        move_saves(&inst(&n3ds), &inst(&azahar), &keep).unwrap();
+        assert!(azahar.join("0000/1111/title/00040000/00055D00/data/00000001/main").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn merges_once_and_adds_missing() {
