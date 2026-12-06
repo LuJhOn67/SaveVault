@@ -34,8 +34,11 @@ const LOCK_FILE: &str = ".lock";
 /// The password that locks the second copies (see `mirror_one`). Locked zips are standard
 /// AES-256 zips, so 7-Zip or WinRAR open them too with the same password.
 static PASSWORD: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+/// A password is set in the settings (even if it couldn't be read, e.g. a locked keyring).
+static LOCK_WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-pub fn set_password(pw: Option<String>) {
+pub fn set_password(pw: Option<String>, wanted: bool) {
+    LOCK_WANTED.store(wanted, std::sync::atomic::Ordering::Relaxed);
     if let Ok(mut p) = PASSWORD.write() {
         *p = pw.filter(|p| !p.is_empty());
     }
@@ -1113,9 +1116,13 @@ pub fn mirror_one(backup: &Path, mirror: &Path, game: &str) -> Result<bool> {
     if to.exists() {
         return Ok(false);
     }
+    let pw = password();
+    if pw.is_none() && LOCK_WANTED.load(std::sync::atomic::Ordering::Relaxed) {
+        bail!("couldn't read the second-copy password (keyring locked?), so no unlocked copy was made");
+    }
     fs::create_dir_all(to.parent().unwrap())
         .with_context(|| format!("the second copy folder {} isn't reachable (drive unplugged?)", mirror.display()))?;
-    write_portable(backup, &to, password().as_deref())?;
+    write_portable(backup, &to, pw.as_deref())?;
     Ok(true)
 }
 

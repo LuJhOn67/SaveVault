@@ -1,12 +1,15 @@
 //! The helper: `SaveVault.exe --watch`, a small icon next to the clock that backs up each game
 //! right after it closes. It starts with Windows (HKCU Run key) when the user turns it on.
+//! On Linux it runs without an icon, starts with the desktop (~/.config/autostart) and shows
+//! notifications through `notify-send`.
 
 use anyhow::{Context, Result};
 use std::path::PathBuf;
 
 use crate::{config::Config, say, tr};
 #[cfg(windows)]
-use crate::{i18n, watch};
+use crate::i18n;
+use crate::watch;
 
 #[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
@@ -23,7 +26,8 @@ pub fn log_path() -> PathBuf {
 pub fn exe() -> Result<PathBuf> {
     let me = std::env::current_exe()?;
     let dir = me.parent().context("no exe folder")?;
-    for name in ["SaveVault.exe", "savevault-gui.exe"] {
+    let names: &[&str] = if cfg!(windows) { &["SaveVault.exe", "savevault-gui.exe"] } else { &["SaveVault", "savevault-gui"] };
+    for name in names {
         let p = dir.join(name);
         if p.exists() {
             return Ok(p);
@@ -62,21 +66,44 @@ pub fn start() -> Result<()> {
     if is_running() {
         return Ok(());
     }
-    std::process::Command::new(exe()?).arg("--watch").spawn().context("couldn't start the helper")?;
+    use std::process::Stdio;
+    // No inherited stdin/stdout: a terminal (or a pipe) that started it must not wait for it.
+    std::process::Command::new(exe()?)
+        .arg("--watch")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("couldn't start the helper")?;
     Ok(())
 }
 
 #[cfg(not(windows))]
+fn autostart_file() -> PathBuf {
+    dirs::config_dir().unwrap_or_default().join("autostart").join("savevault-helper.desktop")
+}
+
+#[cfg(not(windows))]
 fn set_autostart(on: bool) -> Result<()> {
-    if on {
-        anyhow::bail!("the helper (backup after playing, quick key) only runs on Windows for now");
+    let f = autostart_file();
+    if !on {
+        let _ = std::fs::remove_file(&f);
+        return Ok(());
     }
+    std::fs::create_dir_all(f.parent().context("no config folder")?)?;
+    // Exec quoting: the path in double quotes, with `"`, `` ` ``, `$` and `\` escaped.
+    let exe = exe()?.display().to_string().replace('\\', r"\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$");
+    std::fs::write(
+        &f,
+        format!("[Desktop Entry]\nType=Application\nName=SaveVault Helper\nComment=Backs up each game right after it closes\nExec=\"{exe}\" --watch\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n"),
+    )
+    .with_context(|| format!("can't write {}", f.display()))?;
     Ok(())
 }
 
 #[cfg(not(windows))]
 pub fn autostart_on() -> bool {
-    false
+    autostart_file().exists()
 }
 
 #[cfg(windows)]
@@ -101,14 +128,42 @@ pub fn autostart_on() -> bool {
         .is_ok()
 }
 
+/// Linux: the running helper writes its process id here.
 #[cfg(not(windows))]
-pub fn is_running() -> bool {
-    false
+fn pid_file() -> PathBuf {
+    Config::location().with_file_name("helper.pid")
+}
+
+/// The helper's process id, if it's running.
+#[cfg(not(windows))]
+fn helper_pid() -> Option<u32> {
+    let pid: u32 = std::fs::read_to_string(pid_file()).ok()?.trim().parse().ok()?;
+    // A stale file's number may now belong to another program (`tsc --watch`...): it must be us.
+    let prog = std::fs::read_link(format!("/proc/{pid}/exe")).ok()?;
+    let prog = prog.to_string_lossy();
+    let prog = prog.strip_suffix(" (deleted)").unwrap_or(&prog); // its file was replaced by an update
+    if std::path::Path::new(prog) != exe().ok()?.canonicalize().ok()? {
+        return None;
+    }
+    let cmd = std::fs::read(format!("/proc/{pid}/cmdline")).ok()?;
+    cmd.split(|b| *b == 0).any(|a| a == b"--watch").then_some(pid)
 }
 
 #[cfg(not(windows))]
-pub fn stop() {}
+pub fn is_running() -> bool {
+    helper_pid().is_some()
+}
 
+/// Asks the running helper to quit (it's our own program).
+#[cfg(not(windows))]
+pub fn stop() {
+    if let Some(pid) = helper_pid() {
+        let _ = std::process::Command::new("kill").arg(pid.to_string()).status();
+    }
+    let _ = std::fs::remove_file(pid_file());
+}
+
+/// Linux: nothing to do, the watcher reads the settings again when the file changes.
 #[cfg(not(windows))]
 pub fn reload() {}
 
@@ -143,6 +198,12 @@ fn sync_helper(cfg: &Config) -> Result<()> {
 
 /// Turns the Ctrl+Shift+F5 quick backup on or off.
 pub fn set_hotkey(cfg: &mut Config, on: bool) -> Result<()> {
+    if on && !cfg!(windows) {
+        anyhow::bail!(tr!(
+            "The quick key only works on Windows: Linux desktops (Wayland) don't let a program catch keys pressed in other windows.",
+            "الزر السريع بس للويندوز: اللينكس (Wayland) ما يخلّي برنامج يلكط الأزرار اللي تندك بنوافذ ثانية."
+        ));
+    }
     cfg.hotkey = on;
     cfg.save()?;
     sync_helper(cfg)?;
@@ -163,10 +224,17 @@ pub fn set_watch(cfg: &mut Config, on: bool) -> Result<()> {
     cfg.save()?;
     sync_helper(cfg)?;
     if on {
-        say!("{}", tr!(
-            "Games are backed up right after you close them now. The SaveVault icon next to the clock does this, and it starts with Windows.",
-            "هسه كل لعبة ينسوّالها باكاب أول ما تسدها. أيقونة SaveVault جنب الساعة هي اللي تسوي هالشي، وتشتغل وية الويندوز."
-        ));
+        if cfg!(windows) {
+            say!("{}", tr!(
+                "Games are backed up right after you close them now. The SaveVault icon next to the clock does this, and it starts with Windows.",
+                "هسه كل لعبة ينسوّالها باكاب أول ما تسدها. أيقونة SaveVault جنب الساعة هي اللي تسوي هالشي، وتشتغل وية الويندوز."
+            ));
+        } else {
+            say!("{}", tr!(
+                "Games are backed up right after you close them now. A small SaveVault helper does this in the background, and it starts when you log in.",
+                "هسه كل لعبة ينسوّالها باكاب أول ما تسدها. مساعد SaveVault صغير يسوي هالشي بالخلفية، ويشتغل لمن تدخل للحساب."
+            ));
+        }
     } else {
         say!("{}", tr!("Backing up when a game closes is off.", "انطفى الباكاب لمن تسد اللعبة."));
     }
@@ -564,5 +632,33 @@ pub fn run() {
     tray::run();
 }
 
+/// Entry point for `--watch` on Linux: no icon, just the watcher and desktop notifications.
 #[cfg(not(windows))]
-pub fn run() {}
+pub fn run() {
+    if is_running() {
+        return;
+    }
+    crate::log_to_file(log_path(), false);
+    if let Err(e) = std::fs::write(pid_file(), std::process::id().to_string()) {
+        say!("Can't write {}: {e}", pid_file().display());
+    }
+    let notify = |title: String, body: String| {
+        let _ = std::process::Command::new("notify-send").args(["--app-name=SaveVault", &title, &body]).status();
+    };
+    let on_event = |e: watch::Event| match e {
+        watch::Event::Started(g) => say!("{g} started"),
+        watch::Event::BackedUp(g) => {
+            say!("{g} closed: backed up");
+            notify(tr!("{g} saved", "انحفظت سيفات {g}"), tr!("Backed up right after you closed the game.", "انسوالها باكاب أول ما سديت اللعبة."));
+        }
+        watch::Event::Unchanged(g) => say!("{g} closed: saves didn't change"),
+        watch::Event::Failed(g, err) => {
+            say!("{g} closed: backup FAILED: {err}");
+            notify(tr!("Couldn't back up {g}", "ما كدرت أسوي باكاب لـ {g}"), err);
+        }
+    };
+    if let Err(e) = watch::watch_loop(&|| false, &on_event) {
+        say!("Watcher stopped: {e:#}");
+        notify(tr!("SaveVault helper stopped", "مساعد SaveVault وقف"), format!("{e:#}"));
+    }
+}

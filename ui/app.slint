@@ -457,7 +457,7 @@ export component AppWindow inherits Window {
                 padding-left: 12px;
                 padding-right: 12px;
                 spacing: 10px;
-                if root.on-windows: HorizontalLayout {
+                HorizontalLayout {
                 spacing: 10px;
                 horizontal-stretch: 1;
                 CheckBox {
@@ -503,7 +503,6 @@ export component AppWindow inherits Window {
                     overflow: elide;
                 }
                 }
-                if !root.on-windows: Rectangle { horizontal-stretch: 1; }
                 Button {
                     text: L.t("Backup folder...", "مجلد الباكاب...");
                     enabled: !root.busy;
@@ -1397,13 +1396,13 @@ export component AppWindow inherits Window {
                       "\"انسخ الكل\" ينسخ الباكابات اللي بعدها مو هناك، مثلاً بعد ما ترجّع الفلاشة.");
             wrap: word-wrap;
         }
-        if root.on-windows: Heading { text: L.t("Password (optional)", "كلمة سر (اختياري)"); }
-        if root.on-windows: Muted {
+        Heading { text: L.t("Password (optional)", "كلمة سر (اختياري)"); }
+        Muted {
             text: L.t("Locks the copies with AES-256, so nobody who gets the files (a cloud account, a lost USB stick) can open them. 7-Zip and WinRAR open them with the same password. Write it down: without it the copies can't be opened.",
                       "تقفل النسخ بتشفير AES-256، فاللي يحصّل الملفات (حساب كلاود، فلاشة ضايعة) ما يكدر يفتحها. 7-Zip و WinRAR يفتحوها بنفس كلمة السر. اكتبها بمكان: بدونها النسخ ما تنفتح.");
             wrap: word-wrap;
         }
-        if root.on-windows: HorizontalLayout {
+        HorizontalLayout {
             spacing: 8px;
             pw := LineEdit {
                 input-type: password;
@@ -1422,7 +1421,7 @@ export component AppWindow inherits Window {
                 clicked => { root.set-password(""); }
             }
         }
-        if root.on-windows: Muted {
+        Muted {
             text: root.mirror-locked ? L.t("New copies are locked. Copies made before the password stay as they were.", "النسخ الجديدة مقفولة. النسخ اللي انسوت قبل كلمة السر تبقى مثل ما هي.")
                 : L.t("Copies are not locked.", "النسخ مو مقفولة.");
             wrap: word-wrap;

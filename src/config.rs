@@ -94,7 +94,7 @@ impl Config {
             Config::default()
         };
         cfg.file = file;
-        crate::vault::set_password(cfg.password());
+        crate::vault::set_password(cfg.password(), !cfg.mirror_key.is_empty());
         Ok(cfg)
     }
 
@@ -115,12 +115,15 @@ impl Config {
 
     pub fn set_password(&mut self, pw: &str) -> Result<()> {
         if pw.is_empty() {
+            #[cfg(not(windows))]
+            keyring_clear();
             self.mirror_key.clear();
         } else {
-            let locked = dpapi(pw.as_bytes(), true).context("couldn't protect the password (the lock needs Windows)")?;
+            let how = if cfg!(windows) { "" } else { " (needs secret-tool and a desktop keyring, e.g. GNOME Keyring or KWallet)" };
+            let locked = dpapi(pw.as_bytes(), true).with_context(|| format!("couldn't protect the password{how}"))?;
             self.mirror_key = locked.iter().map(|b| format!("{b:02x}")).collect();
         }
-        crate::vault::set_password(self.password());
+        crate::vault::set_password(self.password(), !self.mirror_key.is_empty());
         Ok(())
     }
 
@@ -139,7 +142,9 @@ impl Config {
     pub fn backup_root(&self) -> PathBuf {
         match &self.backup_dir {
             Some(d) if !d.trim().is_empty() => paths::expand(d),
+            // No Documents folder (a bare Linux setup): the home folder, never the working folder.
             _ => dirs::document_dir()
+                .or_else(dirs::home_dir)
                 .unwrap_or_else(|| PathBuf::from("."))
                 .join("SaveVault Backups"),
         }
@@ -179,8 +184,45 @@ fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
     Some(v)
 }
 
-/// shortcut: no safe password store off Windows yet, so the lock is Windows-only; use the Secret Service if Linux users want it.
+/// Linux: the password goes into the desktop keyring (Secret Service, through `secret-tool`);
+/// the config only keeps a marker. Unlocking reads it back from the keyring.
 #[cfg(not(windows))]
-fn dpapi(_data: &[u8], _protect: bool) -> Option<Vec<u8>> {
-    None
+fn dpapi(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+    use std::{io::Write, process::{Command, Stdio}};
+    if protect {
+        let mut c = Command::new("secret-tool")
+            .args(["store", "--label=SaveVault second copies"])
+            .args(KEYRING_ATTRS)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .ok()?;
+        c.stdin.take()?.write_all(data).ok()?; // dropped here, so secret-tool sees the end
+        let ok = c.wait().ok()?.success();
+        *KEYRING.lock().unwrap() = None;
+        return ok.then(|| b"keyring".to_vec());
+    }
+    // Asked once per run: settings load often, and a locked keyring would ask to unlock each time.
+    KEYRING
+        .lock()
+        .unwrap()
+        .get_or_insert_with(|| {
+            let out = Command::new("secret-tool").arg("lookup").args(KEYRING_ATTRS).stderr(Stdio::null()).output().ok()?;
+            (out.status.success() && !out.stdout.is_empty()).then_some(out.stdout)
+        })
+        .clone()
+}
+
+#[cfg(not(windows))]
+const KEYRING_ATTRS: [&str; 4] = ["application", "savevault", "key", "second-copy"];
+/// What the keyring answered this run (`Some(None)` = nothing there).
+#[cfg(not(windows))]
+static KEYRING: std::sync::Mutex<Option<Option<Vec<u8>>>> = std::sync::Mutex::new(None);
+
+/// Linux: takes the password out of the keyring.
+#[cfg(not(windows))]
+fn keyring_clear() {
+    let _ = std::process::Command::new("secret-tool").arg("clear").args(KEYRING_ATTRS).status();
+    *KEYRING.lock().unwrap() = None;
 }

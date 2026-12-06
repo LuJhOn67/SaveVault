@@ -689,9 +689,8 @@ fn xml_escape(s: &str) -> String {
 /// Turns automatic backups on (every `hours`) or off (0), through Windows Task Scheduler.
 pub fn set_auto(cfg: &mut Config, hours: u32) -> Result<()> {
     use std::process::{Command, Stdio};
-    // shortcut: Task Scheduler only; a systemd user timer would do this on Linux.
-    if !cfg!(windows) && hours > 0 {
-        bail!("automatic backups every few hours only work on Windows for now");
+    if !cfg!(windows) {
+        return set_auto_systemd(cfg, hours);
     }
     if hours == 0 {
         let _ = Command::new("schtasks")
@@ -764,6 +763,49 @@ pub fn set_auto(cfg: &mut Config, hours: u32) -> Result<()> {
     if !out.status.success() {
         bail!("Task Scheduler refused: {}", String::from_utf8_lossy(&out.stderr).trim());
     }
+    cfg.auto_hours = hours;
+    cfg.save()?;
+    say!("Automatic backups are on: every {hours} hours (first one in 15 minutes), into {}", cfg.backup_root().display());
+    Ok(())
+}
+
+/// Linux: automatic backups through a systemd user timer (`savevault-auto.timer`).
+fn set_auto_systemd(cfg: &mut Config, hours: u32) -> Result<()> {
+    use std::process::Command;
+    let dir = dirs::config_dir().context("no config folder")?.join("systemd").join("user");
+    let (service, timer) = (dir.join("savevault-auto.service"), dir.join("savevault-auto.timer"));
+    let systemctl = |args: &[&str]| -> Result<()> {
+        let out = Command::new("systemctl").arg("--user").args(args).output().context("couldn't run systemctl (no systemd?)")?;
+        if !out.status.success() {
+            bail!("systemctl {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
+        }
+        Ok(())
+    };
+    if hours == 0 {
+        let _ = systemctl(&["disable", "--now", "savevault-auto.timer"]);
+        let _ = std::fs::remove_file(&timer);
+        let _ = std::fs::remove_file(&service);
+        let _ = systemctl(&["daemon-reload"]);
+        cfg.auto_hours = 0;
+        cfg.save()?;
+        say!("Automatic backups are off.");
+        return Ok(());
+    }
+    std::fs::create_dir_all(&dir)?;
+    // systemd quoting: the path in double quotes, `\` and `"` escaped, `%` doubled.
+    let exe = std::env::current_exe()?.display().to_string().replace('\\', r"\\").replace('"', "\\\"").replace('%', "%%");
+    std::fs::write(
+        &service,
+        format!("[Unit]\nDescription=SaveVault: back up game saves that changed\n\n[Service]\nType=oneshot\nExecStart=\"{exe}\" --auto\n"),
+    )?;
+    // First run 15 minutes after login (or after turning it on), then every `hours`.
+    std::fs::write(
+        &timer,
+        format!("[Unit]\nDescription=SaveVault automatic backups every {hours} hours\n\n[Timer]\nOnActiveSec=15min\nOnUnitActiveSec={hours}h\n\n[Install]\nWantedBy=timers.target\n"),
+    )?;
+    systemctl(&["daemon-reload"])?;
+    systemctl(&["enable", "savevault-auto.timer"])?;
+    systemctl(&["restart", "savevault-auto.timer"])?; // picks up a new interval
     cfg.auto_hours = hours;
     cfg.save()?;
     say!("Automatic backups are on: every {hours} hours (first one in 15 minutes), into {}", cfg.backup_root().display());

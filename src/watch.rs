@@ -49,9 +49,49 @@ pub fn running_exes() -> Vec<PathBuf> {
     out
 }
 
+/// Linux: every program from /proc, plus the paths on its command line. A Proton game runs as
+/// wine, so its `.exe` only shows up there (`/home/.../common/Game/Game.exe` or `Z:\home\...`).
 #[cfg(not(windows))]
 pub fn running_exes() -> Vec<PathBuf> {
-    Vec::new()
+    let mut out = Vec::new();
+    for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        if !e.file_name().to_string_lossy().bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        if let Ok(p) = std::fs::read_link(e.path().join("exe")) {
+            out.push(p);
+        }
+        if let Ok(cmd) = std::fs::read(e.path().join("cmdline")) {
+            out.extend(cmdline_paths(&cmd));
+        }
+    }
+    out
+}
+
+/// The absolute paths in a /proc cmdline (NUL-separated); wine's `Z:\x\y` becomes `/x/y`.
+#[cfg(not(windows))]
+fn cmdline_paths(cmd: &[u8]) -> Vec<PathBuf> {
+    cmd.split(|b| *b == 0)
+        .map(String::from_utf8_lossy)
+        .filter_map(|a| {
+            if a.starts_with('/') {
+                Some(PathBuf::from(a.as_ref()))
+            } else {
+                let rest = a.strip_prefix("Z:\\").or_else(|| a.strip_prefix("z:\\"))?;
+                Some(PathBuf::from(format!("/{}", rest.replace('\\', "/"))))
+            }
+        })
+        .collect()
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    #[test]
+    fn proton_game_paths_come_from_the_command_line() {
+        let cmd = b"Z:\\home\\me\\.steam\\steam\\steamapps\\common\\Hollow Knight\\hollow_knight.exe\0-popupwindow\0/usr/bin/wine\0";
+        let got: Vec<String> = super::cmdline_paths(cmd).iter().map(|p| p.display().to_string()).collect();
+        assert_eq!(got, ["/home/me/.steam/steam/steamapps/common/Hollow Knight/hollow_knight.exe", "/usr/bin/wine"]);
+    }
 }
 
 /// Folder names too general to mean "this game is running".

@@ -242,9 +242,13 @@ Games that are only played online (Fortnite, CS2, Valorant, Apex...) keep their 
 ## Linux
 `SaveVault-linux-x86_64.tar.gz` has the same window (`SaveVault`) and command line (`savevault-cli`). Unpack it and run `./SaveVault`. Steam is found in `~/.steam/steam`, `~/.local/share/Steam` or the Flatpak folder, with all its libraries. Windows games played through Proton are found inside their Proton prefix (`steamapps/compatdata/<id>/pfx`), and native Linux games through their Linux save folders (`~/.local/share`, `~/.config`). Settings: `~/.config/SaveVault/config.toml`. Backups, snapshots, check, compare, second copy, restore all and last hope work the same. A backup made on Windows restores into the game's Proton prefix (`AppData`, `Documents`, `Saved Games`... of `steamuser`); start the game once through Steam first so the prefix exists.
 
-Windows only for now: the helper (backup when a game closes, Ctrl+Shift+F5), automatic backups every few hours, the second-copy password, and registry saves. Those options are hidden on Linux. A backup made on Windows can be opened on Linux with "Extract to folder"; restoring it straight into a Proton game isn't supported yet.
+On Linux:
+- **Back up when I close a game** runs a small helper without an icon (`SaveVault --watch`), started at login from `~/.config/autostart/savevault-helper.desktop`. It finds Proton games through the `.exe` on wine's command line and shows notifications with `notify-send`. Log: `watch.log` next to the config.
+- **Every few hours** is a systemd user timer (`~/.config/systemd/user/savevault-auto.timer`); `systemctl --user list-timers` shows it.
+- **The second-copy password** is kept in the desktop keyring (GNOME Keyring, KWallet...) through `secret-tool` (package `libsecret-tools` on Debian/Ubuntu).
+- Windows only: the Ctrl+Shift+F5 quick key (Wayland doesn't let a program catch keys pressed in other windows) and registry saves.
 
-بالعربي: نسخة لينكس بنفس النافذة. تلكه ألعاب ستيم اللي تشتغل بـ Proton وألعاب اللينكس الأصلية. المساعد والزر السريع والباكاب كل كم ساعة وكلمة السر بعدها للويندوز بس.
+بالعربي: نسخة لينكس بنفس النافذة. تلكه ألعاب ستيم اللي تشتغل بـ Proton وألعاب اللينكس الأصلية. الباكاب لمن تسد اللعبة، والباكاب كل كم ساعة، وكلمة السر كلها تشتغل باللينكس هم. بس الزر السريع للويندوز.
 
 ## Restore all
 "Restore all" (`restore --all`) puts every game's newest backup back where the game reads it. "before-restore" safety copies are never picked. Games that have backups in the folder but aren't in the list (new PC, fresh Windows) are added first.
