@@ -233,7 +233,12 @@ Games that are only played online (Fortnite, CS2, Valorant, Apex...) keep their 
 بالعربي: ألعاب الأونلاين بس (مثل Fortnite و CS2) ما ينسوّالها باكاب أبد، لأن تقدمها محفوظ بسيرفرات اللعبة.
 
 ## Linux
-`SaveVault-<version>-amd64.deb` installs `savevault-gui` (the window, in the app menu) and `savevault` (command line): `sudo apt install ./SaveVault-<version>-amd64.deb`. Or `SaveVault-linux-x86_64.tar.gz`, which has the same window (`SaveVault`) and command line (`savevault-cli`). Unpack it and run `./SaveVault`. Steam is found in `~/.steam/steam`, `~/.local/share/Steam` or the Flatpak folder, with all its libraries. Windows games played through Proton are found inside their Proton prefix (`steamapps/compatdata/<id>/pfx`), and native Linux games through their Linux save folders (`~/.local/share`, `~/.config`). Settings: `~/.config/SaveVault/config.toml`. Backups, snapshots, check, compare, second copy, restore all and last hope work the same. A backup made on Windows restores into the game's Proton prefix (`AppData`, `Documents`, `Saved Games`... of `steamuser`); start the game once through Steam first so the prefix exists.
+The packages install `savevault-gui` (the window, in the app menu) and `savevault` (command line):
+- Debian, Ubuntu, Mint, Pop!_OS: `sudo apt install ./SaveVault-<version>-amd64.deb`
+- Fedora: `sudo dnf install ./SaveVault-<version>-x86_64.rpm` (openSUSE Tumbleweed: `sudo zypper install ./SaveVault-<version>-x86_64.rpm`; Leap 15 is too old: the programs need glibc 2.35 or newer)
+- Arch, CachyOS, Manjaro, EndeavourOS: `sudo pacman -U SaveVault-<version>-x86_64.pkg.tar.zst`
+
+Any other distro: `SaveVault-linux-x86_64.tar.gz`, which has the same window (`SaveVault`) and command line (`savevault-cli`). Unpack it and run `./SaveVault`. Steam is found in `~/.steam/steam`, `~/.local/share/Steam` or the Flatpak folder, with all its libraries. Windows games played through Proton are found inside their Proton prefix (`steamapps/compatdata/<id>/pfx`), and native Linux games through their Linux save folders (`~/.local/share`, `~/.config`). Settings: `~/.config/SaveVault/config.toml`. Backups, snapshots, check, compare, second copy, restore all and last hope work the same. A backup made on Windows restores into the game's Proton prefix (`AppData`, `Documents`, `Saved Games`... of `steamuser`); start the game once through Steam first so the prefix exists.
 
 On Linux:
 - **Back up when I close a game** runs a small helper without an icon (`SaveVault --watch`), started at login from `~/.config/autostart/savevault-helper.desktop`. It finds Proton games through the `.exe` on wine's command line and shows notifications with `notify-send`. Log: `watch.log` next to the config.
@@ -262,4 +267,4 @@ Settings: `%APPDATA%\SaveVault\config.toml`. Backups: `Documents\SaveVault Backu
 
 Linux (e.g. Ubuntu, or WSL): install Rust and `libfontconfig1-dev libxkbcommon-dev libwayland-dev`, then the same `cargo build --release` gives `target/release/savevault-gui` and `target/release/savevault`.
 
-GitHub Actions (`.github/workflows/build.yml`) builds and tests both on every push, and attaches the Windows zip and installer (Inno Setup, `installer/savevault.iss`) and the Linux tar.gz and .deb (cargo-deb) to each published release.
+GitHub Actions (`.github/workflows/build.yml`) builds and tests both on every push, and attaches the Windows zip and installer (Inno Setup, `installer/savevault.iss`) and the Linux tar.gz, .deb (cargo-deb), .rpm (cargo-generate-rpm) and Arch package (`installer/PKGBUILD`, built with makepkg in an Arch container) to each published release. Before that, the .rpm and the Arch package are installed in Fedora and Arch containers and checked.

@@ -1,0 +1,20 @@
+# Arch / CachyOS / Manjaro package. Packs the programs CI already built (nothing is compiled here):
+# CI copies this file, the two programs, savevault.desktop and icon.png into one folder and runs
+# `SV_VERSION=<Cargo version> makepkg --nodeps` there. Install: sudo pacman -U SaveVault-*.pkg.tar.zst
+pkgname=savevault
+pkgver=$SV_VERSION
+pkgrel=1
+pkgdesc="Back up game saves, move them anywhere, and put them back"
+arch=('x86_64')
+url="https://github.com/LuJhOn67/SaveVault"
+license=('unknown') # the repo has no license file yet
+# The window links fontconfig and loads libxkbcommon at runtime.
+depends=('glibc' 'gcc-libs' 'fontconfig' 'libxkbcommon' 'libxkbcommon-x11')
+options=('!debug' '!strip')
+
+package() {
+    install -Dm755 "$startdir/savevault" "$pkgdir/usr/bin/savevault"
+    install -Dm755 "$startdir/savevault-gui" "$pkgdir/usr/bin/savevault-gui"
+    install -Dm644 "$startdir/savevault.desktop" "$pkgdir/usr/share/applications/savevault.desktop"
+    install -Dm644 "$startdir/icon.png" "$pkgdir/usr/share/pixmaps/savevault.png"
+}

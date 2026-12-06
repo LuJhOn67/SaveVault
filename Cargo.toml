@@ -17,6 +17,21 @@ assets = [
     ["ui/icon.png", "usr/share/pixmaps/savevault.png", "644"],
 ]
 
+# Fedora / openSUSE package (CI: cargo generate-rpm). Library needs are found on their own,
+# except libxkbcommon, which the window loads at runtime; named by library so both distros match.
+[package.metadata.generate-rpm]
+license = "Unknown" # the repo has no license file yet
+assets = [
+    { source = "target/release/savevault", dest = "/usr/bin/savevault", mode = "755" },
+    { source = "target/release/savevault-gui", dest = "/usr/bin/savevault-gui", mode = "755" },
+    { source = "installer/savevault.desktop", dest = "/usr/share/applications/savevault.desktop", mode = "644" },
+    { source = "ui/icon.png", dest = "/usr/share/pixmaps/savevault.png", mode = "644" },
+]
+
+[package.metadata.generate-rpm.requires]
+"libxkbcommon.so.0()(64bit)" = "*"
+"libxkbcommon-x11.so.0()(64bit)" = "*"
+
 [dependencies]
 aes = "0.8" # already used by zip; AES-128-CBC for souls saves
 anyhow = "1"

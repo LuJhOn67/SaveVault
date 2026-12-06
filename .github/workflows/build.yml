@@ -1,6 +1,7 @@
 # Builds and tests Windows + Linux on every push. When a release is published,
 # a separate job attaches the built files to it: SaveVault-<tag>.zip, SaveVault-<tag>-setup.exe,
-# SaveVault-<tag>-linux-x86_64.tar.gz and SaveVault-<tag>-amd64.deb.
+# SaveVault-<tag>-linux-x86_64.tar.gz, SaveVault-<tag>-amd64.deb (Debian/Ubuntu),
+# SaveVault-<tag>-x86_64.rpm (Fedora/openSUSE) and SaveVault-<tag>-x86_64.pkg.tar.zst (Arch/CachyOS).
 name: Build
 
 on:
@@ -79,6 +80,41 @@ jobs:
           cargo install cargo-deb --locked --version 3.8.0
           cargo deb --no-build --output "SaveVault-$TAG-amd64.deb"
 
+      - name: Package (.rpm, Fedora/openSUSE)
+        if: runner.os == 'Linux'
+        run: |
+          cargo install cargo-generate-rpm --locked --version 0.21.1
+          cargo generate-rpm --output "SaveVault-$TAG-x86_64.rpm"
+
+      - name: Package (Arch/CachyOS/Manjaro)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir arch-pkg
+          cp installer/PKGBUILD installer/savevault.desktop ui/icon.png target/release/savevault target/release/savevault-gui arch-pkg/
+          V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          # makepkg refuses to run as root, so it runs as a plain user inside the container.
+          docker run --rm -v "$PWD:/w" archlinux:latest bash -ec "
+            pacman -Syu --noconfirm --needed base-devel >/dev/null
+            useradd -m b && cp -r /w/arch-pkg /tmp/p && chown -R b /tmp/p
+            su b -c 'cd /tmp/p && SV_VERSION=$V makepkg --nodeps'
+            cp /tmp/p/savevault-$V-1-x86_64.pkg.tar.zst /w/SaveVault-$TAG-x86_64.pkg.tar.zst"
+
+      # Install both on the real distros and check every library the window needs is there.
+      - name: Install test (Fedora, Arch)
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/w" fedora:latest bash -ec "
+            dnf install -y -q /w/SaveVault-$TAG-x86_64.rpm
+            savevault --help >/dev/null
+            ldd /usr/bin/savevault-gui > /tmp/libs
+            ! grep 'not found' /tmp/libs"
+          docker run --rm -v "$PWD:/w" archlinux:latest bash -ec "
+            pacman -Sy --noconfirm >/dev/null
+            pacman -U --noconfirm /w/SaveVault-$TAG-x86_64.pkg.tar.zst >/dev/null
+            savevault --help >/dev/null
+            ldd /usr/bin/savevault-gui > /tmp/libs
+            ! grep 'not found' /tmp/libs"
+
       - uses: actions/upload-artifact@v4
         with:
           name: SaveVault-${{ runner.os }}
@@ -87,6 +123,8 @@ jobs:
             SaveVault-*-setup.exe
             SaveVault-*.tar.gz
             SaveVault-*.deb
+            SaveVault-*.rpm
+            SaveVault-*.pkg.tar.zst
 
   # Only this job can write, and it runs no third-party code.
   release:
@@ -103,4 +141,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name || inputs.tag }}
-        run: gh release upload "$TAG" SaveVault-*.zip SaveVault-*-setup.exe SaveVault-*.tar.gz SaveVault-*.deb --clobber --repo "$GITHUB_REPOSITORY"
+        run: gh release upload "$TAG" SaveVault-*.zip SaveVault-*-setup.exe SaveVault-*.tar.gz SaveVault-*.deb SaveVault-*.rpm SaveVault-*.pkg.tar.zst --clobber --repo "$GITHUB_REPOSITORY"

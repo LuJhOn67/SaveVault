@@ -4,6 +4,7 @@
 
 ### بالعربي
 - **ملفات أصغر:** البرنامج صار أصغر بحوالي 27% (النافذة 15 MB بدل 21) وبنفس السرعة.
+- **حزم لتوزيعات لينكس الثانية:** `.rpm` لـ Fedora و openSUSE Tumbleweed (`sudo dnf install ./SaveVault-...rpm`)، وحزمة Arch لـ CachyOS و Arch و Manjaro (`sudo pacman -U SaveVault-...pkg.tar.zst`). الـ `.deb` لـ Ubuntu و Debian والـ `.tar.gz` لأي توزيعة ثانية يبقون.
 - **البحث عن الألعاب صار أسرع بهواية:** الكتابة بمربع البحث ما تعلك بعد (حرف واحد جان ياخذ ثانيتين تقريباً، هسه أقل من جزء من مية بالثانية). وما تطلع نفس اللعبة مرتين بالنتائج.
 - **دعم المحاكيات:** PCSX2 (PS2) و RPCS3 (PS3) و shadPS4 (PS4) و Eden و Yuzu و Suyu و Sudachi و Citron و Ryujinx (سويتش) و DuckStation و Dolphin و PPSSPP و Cemu و Azahar/Lime3DS/Citra و Xenia و Vita3K و RetroArch، بالويندوز واللينكس (وياه Flatpak). ينسوالهم باكاب للسيفات بس، مو للألعاب المنصّبة. المحاكي الپورتابل: دوس "ضيف بالمجلد" واختار مجلد المحاكي نفسه.
 - **نقل السيفات بين المحاكيات:** الإعدادات ← المحاكيات ← انقل السيفات... (أو `savevault emu-move`). من Yuzu أو Ryujinx لـ Eden وبالعكس، ومن Citra لـ Azahar، وغيرهم لنفس الجهاز. السيفات القديمة بالمحاكي الثاني تنحفظ أول.
@@ -20,6 +21,7 @@
 
 ### English
 - **Smaller files:** about 27% smaller (the window is 15 MB instead of 21), same speed.
+- **Packages for more Linux distros:** `.rpm` for Fedora and openSUSE Tumbleweed (`sudo dnf install ./SaveVault-...rpm`), and an Arch package for CachyOS, Arch and Manjaro (`sudo pacman -U SaveVault-...pkg.tar.zst`). The `.deb` for Ubuntu/Debian and the `.tar.gz` for any other distro stay.
 - **Much faster game search:** typing in the search box doesn't freeze anymore (one letter took almost 2 seconds, now a few milliseconds), and a game no longer shows up twice in the results.
 - **Emulator support:** PCSX2 (PS2), RPCS3 (PS3), shadPS4 (PS4), Eden, Yuzu, Suyu, Sudachi, Citron and Ryujinx (Switch), DuckStation, Dolphin, PPSSPP, Cemu, Azahar/Lime3DS/Citra, Xenia, Vita3K and RetroArch, on Windows and Linux (Flatpak too). Only saves are backed up, not installed games. Portable emulator: press "Add by folder" and pick the emulator's own folder.
 - **Move saves between emulators:** Settings → Emulators → Move saves... (or `savevault emu-move`). Yuzu or Ryujinx to Eden and back, Citra to Azahar, and others of the same console. Saves already in the target are kept first.
