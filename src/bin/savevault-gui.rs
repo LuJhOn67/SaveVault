@@ -1340,8 +1340,17 @@ This can't be undone.", "تمسح باكاب {when}؟
     ui.on_emu_move(move |from, to| {
         let ui = w.unwrap();
         let (cfg_backups, list) = st(|s| (s.cfg.backup_root(), savevault::emulators::installs(&s.cfg)));
-        let mut list = list.into_iter().map(Some).collect::<Vec<_>>();
-        let (Some(Some(f)), Some(Some(t))) = (list.get_mut(from.max(0) as usize).map(Option::take), list.get_mut(to.max(0) as usize).map(Option::take)) else { return };
+        // The list is found again here: only go on if both picks are still the emulators shown.
+        let text = ui.get_emu_text().to_string();
+        let shown: Vec<&str> = text.lines().collect();
+        let (Ok(from), Ok(to)) = (usize::try_from(from), usize::try_from(to)) else { return };
+        let same = |k: usize| list.get(k).zip(shown.get(k)).is_some_and(|(i, l)| l.starts_with(&format!("{} - ", savevault::emulators::head(k, i))));
+        if !same(from) || !same(to) {
+            show_emus(&ui);
+            err(&ui, anyhow::anyhow!(tr!("The emulator list changed. Check it and pick again.", "قائمة المحاكيات تغيّرت. شوفها واختار مرة ثانية.")));
+            return;
+        }
+        let (f, t) = (list[from].clone(), list[to].clone());
         run_bg(
             &ui,
             &tr!("moving the saves", "دا أنقل السيفات"),

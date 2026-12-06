@@ -169,6 +169,7 @@ pub enum Layout {
     N3ds,
 }
 
+#[derive(Clone)]
 pub struct Install {
     pub emu: String,
     pub layout: Layout,
@@ -179,6 +180,16 @@ impl Install {
     fn console(&self) -> &'static str {
         if self.layout == Layout::N3ds { "3DS" } else { "Switch" }
     }
+
+    /// The real folder: a fork can link its folder to another emulator's (the "link old directory" migration).
+    fn real_key(&self) -> String {
+        resolve::key(&std::fs::canonicalize(&self.root).unwrap_or_else(|_| self.root.clone()))
+    }
+}
+
+/// The start of an emulator's line in `report`: number, name, console, folder.
+pub fn head(n: usize, i: &Install) -> String {
+    format!("{}) {} ({}): {}", n + 1, i.emu, i.console(), i.root.display())
 }
 
 fn layout_of(p: &Path) -> Option<Layout> {
@@ -201,8 +212,9 @@ pub fn installs(cfg: &Config) -> Vec<Install> {
     let mut out: Vec<Install> = Vec::new();
     let mut add = |emu: &str, root: PathBuf| {
         if let Some(layout) = layout_of(&root) {
-            if !out.iter().any(|i| resolve::key(&i.root) == resolve::key(&root)) {
-                out.push(Install { emu: emu.to_string(), layout, root });
+            let new = Install { emu: emu.to_string(), layout, root };
+            if !out.iter().any(|i| i.real_key() == new.real_key()) {
+                out.push(new);
             }
         }
     };
@@ -340,7 +352,7 @@ pub fn report(list: &[Install]) -> Vec<String> {
                 Ok((t, _)) => crate::tr!("{} games", "{} لعبة", t.len()),
                 Err(e) => format!("{e:#}"),
             };
-            format!("{}) {} ({}): {} - {games}", n + 1, i.emu, i.console(), i.root.display())
+            format!("{} - {games}", head(n, i))
         })
         .collect()
 }
@@ -348,7 +360,8 @@ pub fn report(list: &[Install]) -> Vec<String> {
 /// Copies every game's save from one emulator to another of the same console.
 /// Saves already in the target are first copied to `<backups>/Emulator moves/<time>/`.
 pub fn move_saves(from: &Install, to: &Install, backups: &Path) -> Result<()> {
-    if resolve::key(&from.root) == resolve::key(&to.root) {
+    // Same real folder (also through a link): emptying the target would empty the source.
+    if from.real_key() == to.real_key() {
         bail!("{}", crate::tr!("pick two different emulators", "اختار محاكيين مختلفين"));
     }
     if from.console() != to.console() {
@@ -481,6 +494,25 @@ mod tests {
         assert!(move_saves(&inst(&n3ds), &inst(&eden), &keep).is_err(), "3DS saves never go to a Switch emulator");
         move_saves(&inst(&n3ds), &inst(&azahar), &keep).unwrap();
         assert!(azahar.join("0000/1111/title/00040000/00055D00/data/00000001/main").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn linked_folders_count_as_one_emulator() {
+        let d = std::env::temp_dir().join(format!("sv-emulink-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let yuzu = d.join("yuzu/nand/user/save");
+        put(&yuzu.join("0000000000000000/A1B2C3D4E5F60718293A4B5C6D7E8F90/0100F2C0115B6000/save.dat"), "zelda");
+        std::fs::create_dir_all(d.join("eden/nand/user")).unwrap();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&yuzu, d.join("eden/nand/user/save")).is_ok();
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(&yuzu, d.join("eden/nand/user/save")).is_ok();
+        if linked {
+            let inst = |root: PathBuf| Install { emu: "x".into(), layout: Layout::Yuzu, root };
+            assert!(move_saves(&inst(yuzu.clone()), &inst(d.join("eden/nand/user/save")), &d.join("b")).is_err());
+            assert!(yuzu.join("0000000000000000/A1B2C3D4E5F60718293A4B5C6D7E8F90/0100F2C0115B6000/save.dat").exists());
+        } // else: Windows without Developer Mode can't make links; Linux runs it.
         let _ = std::fs::remove_dir_all(&d);
     }
 
