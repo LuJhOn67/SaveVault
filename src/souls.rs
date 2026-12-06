@@ -4,8 +4,9 @@
 //! the save for Elden Ring, Nightreign, Dark Souls III and Sekiro.
 //!
 //! Before changing a file, its own checksums must match; if they don't, nothing is written.
-//! Formats from open-source tools: Elden Ring / Nightreign (ClayAmore, er-save-manager), Dark
-//! Souls III (DS3SaveUnpacker), Sekiro (simplesekirosavegamehelper).
+//! Formats: Dark Souls III from github.com/txmx/DS3SaveUnpacker, Sekiro from
+//! github.com/uberhalit/simplesekirosavegamehelper. Elden Ring / Nightreign: same as the earlier
+//! tools/souls_steamid.py (outputs identical); the open-source tool that one came from wasn't recorded.
 
 use std::path::{Path, PathBuf};
 
