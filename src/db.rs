@@ -4,7 +4,7 @@
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, path::PathBuf, process::Command};
+use std::{collections::{BTreeMap, HashSet}, fs, path::PathBuf, process::Command};
 
 use crate::config::Config;
 
@@ -125,6 +125,19 @@ mod tests {
         let files: Vec<_> = db.games.iter().map(|g| (g.name.as_str(), g.files.clone())).collect();
         assert_eq!(files, [("A", vec!["<root>/userdata/<storeUserId>/42/remote".to_string()]), ("B", vec!["<winAppData>/B/save".to_string()])]);
     }
+
+    #[test]
+    fn search_finds_other_names_once() {
+        let game = |n: &str| super::DbGame { name: n.into(), files: vec![], registry: vec![], install_dirs: vec![], steam: None };
+        let db = super::Db {
+            games: vec![game("Resident Evil"), game("Resident Evil 2"), game("Biohazard Rebirth")],
+            aliases: vec![("Biohazard".into(), "Resident Evil".into()), ("Bio Hazard".into(), "Resident Evil".into())],
+            ..Default::default()
+        };
+        let names = |q| db.search(q, 10).iter().map(|g| g.name.clone()).collect::<Vec<_>>();
+        assert_eq!(names("bio"), ["Biohazard Rebirth", "Resident Evil"], "starts-with first, then the other name, each once");
+        assert_eq!(names("resident"), ["Resident Evil", "Resident Evil 2"]);
+    }
 }
 
 pub fn location() -> PathBuf {
@@ -195,6 +208,9 @@ impl Db {
         if q.is_empty() {
             return vec![];
         }
+        // Games whose other name matches count as "contains". One pass: looking each up was
+        // thousands of aliases x 50,000 games for a one-letter search (1.7 s).
+        let by_alias: HashSet<String> = self.aliases.iter().filter(|(a, _)| norm(a).contains(&q)).map(|(_, real)| norm(real)).collect();
         let mut hits: Vec<(u8, usize, &DbGame)> = self
             .games
             .iter()
@@ -204,7 +220,7 @@ impl Db {
                     0
                 } else if n.starts_with(&q) {
                     1
-                } else if n.contains(&q) {
+                } else if n.contains(&q) || by_alias.contains(&n) {
                     2
                 } else if words.iter().all(|w| n.contains(w.as_str())) {
                     3
@@ -214,15 +230,7 @@ impl Db {
                 Some((score, g.name.len(), g))
             })
             .collect();
-        for (alias, real) in &self.aliases {
-            if norm(alias).contains(&q) {
-                if let Some(g) = self.get(real) {
-                    hits.push((2, g.name.len(), g));
-                }
-            }
-        }
         hits.sort_by(|a, b| (a.0, a.1, &a.2.name).cmp(&(b.0, b.1, &b.2.name)));
-        hits.dedup_by(|a, b| a.2.name == b.2.name);
         hits.into_iter().take(limit).map(|(_, _, g)| g).collect()
     }
 }
