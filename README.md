@@ -52,7 +52,7 @@ Back up game saves to zip files, move them anywhere, and restore them to where t
 
 **10. نقل سيف لعبة سولز لحساب ستيم ثاني**
 
-سيفات ألعاب السولز مربوطة برقم حساب ستيم (Steam ID): السيف يكون بمجلد اسمه رقم الحساب، و Elden Ring و Nightreign يكتبون الرقم داخل ملف السيف هم. فإذا نقلت السيف لصديقك أو لحسابك الثاني بدون ما تبدل الرقم، اللعبة ترفضه. الأداة `tools\souls_steamid.py` تبدله وحدها، وتحتاج Python منصّب.
+سيفات ألعاب السولز مربوطة برقم حساب ستيم (Steam ID): السيف يكون بمجلد اسمه رقم الحساب، و Elden Ring و Nightreign و Dark Souls III و Sekiro يكتبون الرقم داخل ملف السيف هم. فإذا نقلت السيف لصديقك أو لحسابك الثاني بدون ما تبدل الرقم، اللعبة ترفضه. SaveVault يبدله وحده: الإعدادات ← **ألعاب السولز** ← **Steam ID...**.
 
 *اللي يعطي السيف:*
 1. سد اللعبة، وبـ SaveVault اختار اللعبة ودوس **"باكاب هسه"** وبعدين **"صدّر الأحدث..."**.
@@ -62,24 +62,15 @@ Back up game saves to zip files, move them anywhere, and restore them to where t
 1. طفي Steam Cloud للعبة: بستيم كليك يمين على اللعبة ← Properties ← General ← طفي Steam Cloud. لا يرجّعلك السيف القديم.
 2. شغّل اللعبة مرة وحدة وسدها، حتى يتسوّى مجلد حسابك.
 3. بـ SaveVault دوس **"استورد zip"** واختار الملف، وبعدين اختار الباكاب ودوس **"ريستور"**. السيف ينحط بمجلد رقم حساب صاحبه، فسيفك ما ينلمس بهالخطوة.
-4. بمجلد `tools` افتح Terminal واكتب:
-   ```
-   python souls_steamid.py
-   ```
-   يطلعلك حسابات ستيم اللي بالحاسبة، والمجلدات اللي بيها سيفات، وكل مجلد لأي حساب.
-5. انقل السيف لحسابك وبدّل الرقم:
-   ```
-   python souls_steamid.py move EldenRing --swap
-   ```
-   إذا أكو أكثر من مجلد قديم، حدد ياهو: `--from <رقم الحساب القديم>`. الأداة تنسخ بس وما تمسح شي، وسيفك اللي جان بمجلدك تحفظه أول بمجلد `..._before-move_<الوقت>`. وقبل ما تغيّر الملف تفحص التشيك سم، وإذا ما طابقت توكف.
+4. الإعدادات ← **ألعاب السولز** ← **Steam ID...**. تطلعلك حسابات ستيم اللي بالحاسبة، والمجلدات اللي بيها سيفات، وكل مجلد لأي حساب.
+5. اختار اللعبة، خلي "وبدّل الرقم داخل السيف هم" مأشّر، ودوس **"انقله للحساب اللي داخل هسه"**. ينسخ بس وما يمسح شي، وسيفك اللي جان بمجلدك يتحفظ أول بمجلد `..._before-move_<الوقت>`. وقبل ما يغيّر الملف يفحص التشيك سم مالته، وإذا ما طابقت يوكف وما يغيّر شي.
 6. شغّل اللعبة.
 
-إذا عندك ملف السيف بس (`ER0000.sl2` أو `NR0000.sl2`) بدون SaveVault، بدّل الرقم بيه مباشرة وبعدين حطه بمجلد حسابك (`%APPDATA%\EldenRing\<رقمك>`):
-```
-python souls_steamid.py swap "D:\Saves\ER0000.sl2"
-```
+إذا عندك ملف السيف بس (`ER0000.sl2`، `NR0000.sl2`، `DS30000.sl2`، `S0000.sl2`)، دوس **"بدّل الرقم بملف..."** واختاره، وبعدين حطه بمجلد حسابك (مثلاً `%APPDATA%\EldenRing\<رقمك>`). تنحفظ نسخة من الأصلي جنبه.
 
-أسماء الألعاب: `EldenRing`، `Nightreign`، `DarkSoulsIII`، `DarkSoulsII`، `Sekiro`، `ArmoredCore6`. تبديل الرقم داخل الملف (`--swap`) يشتغل بس لـ Elden Ring و Nightreign. الباقي `move` ينقلهن للمجلد بس. التفاصيل بـ `tools\STEAM-ID.md`.
+من سطر الأوامر: `savevault souls` (القائمة)، `savevault souls move EldenRing --swap` (إذا أكو أكثر من مجلد قديم: `--from <الرقم القديم>`)، `savevault souls swap "D:\Saves\ER0000.sl2"`.
+
+تبديل الرقم داخل الملف يشتغل لـ Elden Ring و Nightreign و Dark Souls III و Sekiro. Dark Souls II و Remastered و Armored Core 6 ينقلهن للمجلد بس (طريقة ملف AC6 مو معروفة، فما نلعب بيها).
 
 ### English
 
@@ -129,7 +120,7 @@ python souls_steamid.py swap "D:\Saves\ER0000.sl2"
 
 **10. Moving a souls game save to another Steam account**
 
-Souls game saves are tied to a Steam ID: the save sits in a folder named after the account, and Elden Ring and Nightreign also write the ID inside the save file. A save moved to a friend or to your other account without changing the ID is refused by the game. `tools\souls_steamid.py` changes it for you (needs Python installed).
+Souls game saves are tied to a Steam ID: the save sits in a folder named after the account, and Elden Ring, Nightreign, Dark Souls III and Sekiro also write the ID inside the save file. A save moved to a friend or to your other account without changing the ID is refused by the game. SaveVault changes it for you: Settings → **Souls games** → **Steam ID...**.
 
 *The person giving the save:*
 1. Close the game. In SaveVault pick the game, press **Back up now**, then **Export newest...**.
@@ -139,24 +130,15 @@ Souls game saves are tied to a Steam ID: the save sits in a folder named after t
 1. Turn off Steam Cloud for the game (Steam: right-click the game → Properties → General → Steam Cloud off), or it brings the old save back.
 2. Start the game once and close it, so your account's folder exists.
 3. In SaveVault press **Import .zip**, pick the file, pick the backup and press **Restore**. The save goes into its owner's account folder, so your own save isn't touched in this step.
-4. In the `tools` folder open a terminal and run:
-   ```
-   python souls_steamid.py
-   ```
-   It lists the Steam accounts on this PC, the folders that have saves, and which account each belongs to.
-5. Move the save into your account and change the ID:
-   ```
-   python souls_steamid.py move EldenRing --swap
-   ```
-   If there's more than one old folder, add `--from <old Steam ID>`. It only copies and never deletes; a save already in your folder is kept first as `..._before-move_<time>`. It checks the file's checksums before changing anything and stops if they don't match.
+4. Settings → **Souls games** → **Steam ID...**. It lists the Steam accounts on this PC, the folders that have saves, and which account each belongs to.
+5. Pick the game, keep "Also change the ID inside the save" ticked, and press **Move to the signed-in account**. It only copies and never deletes; a save already in your folder is kept first as `..._before-move_<time>`. It checks the file's own checksums before changing anything and stops, changing nothing, if they don't match.
 6. Start the game.
 
-With only the save file (`ER0000.sl2` or `NR0000.sl2`) and no SaveVault, change the ID in the file directly, then put it in your account folder (`%APPDATA%\EldenRing\<your ID>`):
-```
-python souls_steamid.py swap "D:\Saves\ER0000.sl2"
-```
+With only the save file (`ER0000.sl2`, `NR0000.sl2`, `DS30000.sl2`, `S0000.sl2`), press **Change the ID in a file...** and pick it, then put it in your account folder (e.g. `%APPDATA%\EldenRing\<your ID>`). A copy of the original is kept next to it.
 
-Game names: `EldenRing`, `Nightreign`, `DarkSoulsIII`, `DarkSoulsII`, `Sekiro`, `ArmoredCore6`. Changing the ID inside the file (`--swap`) works for Elden Ring and Nightreign only; for the others `move` just copies the save into the right folder. Details in `tools\STEAM-ID.md`.
+Command line: `savevault souls` (the list), `savevault souls move EldenRing --swap` (more than one old folder: `--from <old ID>`), `savevault souls swap "D:\Saves\ER0000.sl2"`.
+
+Changing the ID inside the file works for Elden Ring, Nightreign, Dark Souls III and Sekiro. Dark Souls II, Remastered and Armored Core 6 are only copied into the right folder (AC6's file format isn't known, so SaveVault doesn't touch it).
 
 ## Use / الاستعمال
 Double-click `SaveVault.exe` for the window (built with [Slint](https://slint.dev)). `savevault-cli.exe` is the same thing from a terminal (no arguments = text menu):

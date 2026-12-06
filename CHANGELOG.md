@@ -10,6 +10,7 @@
 - **رجّع كم ملف بس:** بنافذة الريستور دوس "بس كم ملف..." وأشّر على الملفات اللي تريدها. باقي السيفات تبقى مثل ما هي.
 - **امسح الباكابات القديمة حسب العمر:** بالإعدادات حدد كم يوم، والباكابات الأقدم تنمسح بعد كل باكاب. آخر باكاب لكل لعبة يبقى دائماً.
 - **باكاب الويندوز يرجع باللينكس:** باكاب لعبة ستيم انسوّى بالويندوز، لمن ترجعه باللينكس يروح لمجلد Proton مال اللعبة (مو لمجلدات اللينكس). شغّل اللعبة مرة من ستيم أول حتى ينسوّى المجلد.
+- **أداة الـ Steam ID صارت داخل البرنامج:** الإعدادات ← ألعاب السولز ← Steam ID... (أو `savevault souls`). ما تحتاج Python بعد. وصار يبدّل الرقم داخل سيفات Dark Souls III و Sekiro هم (وياهم Elden Ring و Nightreign)، وقبل أي تغيير يفحص التشيك سم مال الملف. Armored Core 6 لا، لأن طريقة ملفه مو معروفة.
 - **باللينكس هم:** الباكاب لمن تسد اللعبة (مساعد صغير بالخلفية وإشعارات)، والباكاب كل كم ساعة (systemd)، وكلمة سر النسخة الثانية (تنحفظ بالـ keyring مال سطح المكتب). الزر السريع بعده للويندوز بس.
 
 ### English
@@ -20,6 +21,7 @@
 - **Restore only some files:** in the restore window press "Only some files..." and tick the files you want. The other saves stay as they are.
 - **Delete old backups by age:** set a number of days in Settings, and older backups are deleted after each backup. The newest backup of each game always stays.
 - **Windows backups restore on Linux:** a Steam game's backup made on Windows now goes into the game's Proton folder when restored on Linux (not into Linux folders). Start the game once through Steam first so the folder exists.
+- **The Steam ID tool is inside the program now:** Settings → Souls games → Steam ID... (or `savevault souls`). No Python needed anymore. It now also changes the ID inside Dark Souls III and Sekiro saves (plus Elden Ring and Nightreign), and checks the file's own checksums before changing anything. Not Armored Core 6: its file format isn't known.
 - **Now on Linux too:** back up when a game closes (a small background helper with notifications), automatic backups every few hours (systemd timer), and the second-copy password (kept in the desktop keyring). The quick key stays Windows-only.
 
 ## 2026-12-04

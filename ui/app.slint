@@ -341,6 +341,14 @@ export component AppWindow inherits Window {
     callback do-restore-all();
     callback set-grid(bool);
     callback last-hope();
+    // Souls games: Steam accounts and save folders
+    in property <string> souls-text;
+    in property <[string]> souls-games;
+    in-out property <int> souls-game;
+    in-out property <bool> souls-swap: true;
+    callback open-souls();
+    callback souls-move(int, bool);
+    callback souls-swap-file();
     callback set-hotkey(bool);
     callback choose-mirror();
     callback mirror-off();
@@ -1318,6 +1326,20 @@ export component AppWindow inherits Window {
                         clicked => { root.check-everything(); }
                     }
                 }
+                Heading { text: L.t("Souls games and Steam accounts", "ألعاب السولز وحسابات ستيم"); }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Muted {
+                        text: L.t("Move an Elden Ring, Nightreign, Dark Souls or Sekiro save to another Steam account.", "انقل سيف Elden Ring أو Nightreign أو Dark Souls أو Sekiro لحساب ستيم ثاني.");
+                        wrap: word-wrap;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Button {
+                        text: L.t("Steam ID...", "Steam ID...");
+                        clicked => { root.open-souls(); }
+                    }
+                }
                 Heading { text: L.t("Extra folders where you install games", "مجلدات ثانية تنصّب بيها ألعاب"); }
                 Muted {
                     text: L.t("Steam, Epic and GOG are found on their own. ", "Steam و Epic و GOG يلكاها وحده. ") + root.roots-text;
@@ -1428,6 +1450,58 @@ export component AppWindow inherits Window {
         }
         Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Close", "سد");
+                clicked => { root.dialog = ""; }
+            }
+        }
+    }
+
+    if root.dialog == "souls": Dialog {
+        width: root.width;
+        height: root.height;
+        title: L.t("Souls games: Steam ID", "ألعاب السولز: Steam ID");
+        panel-width: 780px;
+        panel-height: 600px;
+        Muted {
+            text: L.t("These games keep the save in a folder named after the Steam account, and some write the account inside the save too. Moving copies the save into the signed-in account's folder; the old folder stays as it is.",
+                      "هالألعاب تحط السيف بمجلد اسمه رقم حساب ستيم، وبعضها يكتب الحساب داخل السيف هم. النقل ينسخ السيف لمجلد الحساب اللي داخل هسه، والمجلد القديم يبقى مثل ما هو.");
+            wrap: word-wrap;
+        }
+        ScrollView {
+            vertical-stretch: 1;
+            T {
+                text: root.souls-text;
+                font-family: "Consolas";
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            ComboBox {
+                width: 260px;
+                model: root.souls-games;
+                current-index <=> root.souls-game;
+                enabled: root.souls-games.length > 0;
+            }
+            CheckBox {
+                text: L.t("Also change the ID inside the save", "وبدّل الرقم داخل السيف هم");
+                checked <=> root.souls-swap;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Button {
+                text: L.t("Move to the signed-in account", "انقله للحساب اللي داخل هسه");
+                enabled: root.souls-games.length > 0 && !root.busy;
+                clicked => { root.souls-move(root.souls-game, root.souls-swap); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: L.t("Change the ID in a file...", "بدّل الرقم بملف...");
+                enabled: !root.busy;
+                clicked => { root.souls-swap-file(); }
+            }
             Rectangle { horizontal-stretch: 1; }
             Button {
                 text: L.t("Close", "سد");

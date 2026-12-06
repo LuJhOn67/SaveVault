@@ -439,6 +439,16 @@ fn refresh(ui: &AppWindow) {
     fetch_covers(ui);
 }
 
+/// Fills the souls dialog: accounts, save folders, and the games to pick from.
+fn show_souls(ui: &AppWindow) {
+    ui.set_souls_text(savevault::souls::report().join("\n").into());
+    let games: Vec<SharedString> = savevault::souls::game_dirs().into_iter().map(|g| SharedString::from(g.name)).collect();
+    if ui.get_souls_game() >= games.len() as i32 {
+        ui.set_souls_game(0);
+    }
+    ui.set_souls_games(ModelRc::new(VecModel::from(games)));
+}
+
 fn update_helper_status(ui: &AppWindow) {
     let running = helper::is_running();
     ui.set_helper_running(running);
@@ -1281,6 +1291,47 @@ This can't be undone.", "تمسح باكاب {when}؟
         if let Err(e) = r {
             err(&ui, e);
         }
+    });
+
+    let w = ui.as_weak();
+    ui.on_open_souls(move || {
+        let ui = w.unwrap();
+        show_souls(&ui);
+        ui.set_dialog("souls".into());
+    });
+
+    let w = ui.as_weak();
+    ui.on_souls_move(move |i, swap| {
+        let ui = w.unwrap();
+        let Some(g) = savevault::souls::game_dirs().into_iter().nth(i.max(0) as usize) else { return };
+        run_bg(
+            &ui,
+            &tr!("moving the save", "دا أنقل السيف"),
+            move || savevault::souls::move_save(&g.short, None, None, swap),
+            |ui, ()| show_souls(ui),
+        );
+    });
+
+    let w = ui.as_weak();
+    ui.on_souls_swap_file(move || {
+        let ui = w.unwrap();
+        let Some(file) = rfd::FileDialog::new()
+            .set_title(tr!("Pick the save file (.sl2)", "اختار ملف السيف (.sl2)"))
+            .add_filter("Souls save", &["sl2"])
+            .pick_file()
+        else {
+            return;
+        };
+        run_bg(
+            &ui,
+            &tr!("changing the Steam ID", "دا أبدّل الـ Steam ID"),
+            move || {
+                let to = savevault::souls::active_account()
+                    .context(tr!("couldn't tell which Steam account is signed in", "ما عرفت يا حساب ستيم داخل هسه"))?;
+                savevault::souls::swap_file(&file, to, None, None, true).map(|_| ())
+            },
+            |ui, ()| show_souls(ui),
+        );
     });
 
     let w = ui.as_weak();

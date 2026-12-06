@@ -123,6 +123,11 @@ enum Cmd {
     },
     /// Which of your games are running now
     Running,
+    /// Souls games: Steam accounts and save folders; move a save to another account (`souls` alone lists)
+    Souls {
+        #[command(subcommand)]
+        cmd: Option<SoulsCmd>,
+    },
     /// Read every backup and make sure it can be restored (one game, or --all)
     Check {
         name: Option<String>,
@@ -163,6 +168,37 @@ enum WatchCmd {
     Status,
     /// Watch in this console (for testing; the helper icon normally does this)
     Run,
+}
+
+#[derive(Subcommand)]
+enum SoulsCmd {
+    /// Copy a game's save into another account's folder (default: the signed-in account)
+    Move {
+        /// e.g. EldenRing, Nightreign, DarkSoulsIII, Sekiro
+        game: String,
+        /// SteamID64 (or account id) the save is under now
+        #[arg(long)]
+        from: Option<u64>,
+        /// SteamID64 to move it to (default: signed-in account)
+        #[arg(long)]
+        to: Option<u64>,
+        /// Also change the Steam ID inside the save (Elden Ring, Nightreign, Dark Souls III, Sekiro)
+        #[arg(long)]
+        swap: bool,
+    },
+    /// Change the Steam ID inside one save file (a copy of the original is kept)
+    Swap {
+        file: PathBuf,
+        /// The ID inside it now (default: read from the file)
+        #[arg(long)]
+        from: Option<u64>,
+        /// New SteamID64 (default: signed-in account)
+        #[arg(long)]
+        to: Option<u64>,
+        /// Write here instead of changing the file
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -498,6 +534,19 @@ fn run(cmd: Cmd) -> Result<()> {
             cfg.plain_zips = on;
             cfg.save()?;
             println!("{}", if on { "New backups are full zip files." } else { "New backups only store files that changed." });
+        }
+        Cmd::Souls { cmd: None } => {
+            for l in savevault::souls::report() {
+                println!("{l}");
+            }
+        }
+        Cmd::Souls { cmd: Some(SoulsCmd::Move { game, from, to, swap }) } => savevault::souls::move_save(&game, from, to, swap)?,
+        Cmd::Souls { cmd: Some(SoulsCmd::Swap { file, from, to, out }) } => {
+            let to = match to {
+                Some(t) => t,
+                None => savevault::souls::active_account().context("couldn't tell which Steam account is signed in; use --to <SteamID64>")?,
+            };
+            savevault::souls::swap_file(&file, to, from, out.as_deref(), true)?;
         }
         Cmd::Running => {
             let marks = watch::game_marks(&cfg, &mut ctx);

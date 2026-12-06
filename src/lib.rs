@@ -8,6 +8,7 @@ pub mod paths;
 pub mod registry;
 pub mod resolve;
 pub mod scan;
+pub mod souls;
 pub mod vault;
 pub mod watch;
 pub mod online;
