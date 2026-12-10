@@ -282,6 +282,12 @@ pub fn backup_one(cfg: &Config, ctx: &mut Ctx, name: &str, dest: Option<&Path>, 
     if skip_online(cfg, ctx, game) {
         return Ok(false);
     }
+    // An open browser locks its files; "back up when a game closes" catches it once it's closed.
+    let browser: Vec<(String, PathBuf)> = crate::browsers::programs(&game.name).iter().map(|p| (game.name.clone(), PathBuf::from(p))).collect();
+    if !browser.is_empty() && !crate::watch::running_games(&browser).is_empty() {
+        say!("{}", crate::tr!("  {}: skipped, close the browser first (its files are locked while it's open)", "  {}: انتخطى، سد المتصفح أول (ملفاته مقفولة وهو مفتوح)", game.name));
+        return Ok(false);
+    }
     let src = sources(cfg, ctx, game)?;
     let root = dest.map(|d| d.to_path_buf()).unwrap_or_else(|| cfg.backup_root());
     // A backup into another folder must work on its own, so it's always a full zip.

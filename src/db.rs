@@ -152,6 +152,7 @@ pub fn load() -> Result<Option<Db>> {
     let text = fs::read_to_string(&p)?;
     let mut db: Db = serde_json::from_str(&text).with_context(|| format!("{} is broken, run: savevault db update", p.display()))?;
     crate::emulators::add_to(&mut db);
+    crate::browsers::add_to(&mut db);
     Ok(Some(db))
 }
 
@@ -175,6 +176,7 @@ pub fn update() -> Result<Db> {
     let _ = fs::remove_file(&tmp);
     let mut db = parse_manifest(&text?)?;
     crate::emulators::add_to(&mut db);
+    crate::browsers::add_to(&mut db);
     let out = location();
     let part = out.with_extension("json.part");
     fs::write(&part, serde_json::to_string(&db)?)?;

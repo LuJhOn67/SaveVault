@@ -3,6 +3,7 @@
 ## v1.3 (2026-12-10)
 
 ### بالعربي
+- **المتصفحات:** باكاب وريستور للمفضلة والهستوري وكلمات السر والإضافات والإعدادات مال Chrome و Edge و Brave و Opera و Vivaldi و Firefox، مثل سيفات لعبة.
 - **نقل سيفات السويتش:** تكدر تختار البروفايل اللي ينتقل منه وإليه، وسيفات الجهاز (المشتركة بين البروفايلات) تنتقل هم.
 - **رخصة مفتوحة:** المشروع صار تحت رخصة GPL-3.0.
 - **معلومات البرنامج:** البرنامج صار بيه وصف واسم واضح، حتى Windows Defender يشك بيه أقل.
@@ -12,6 +13,7 @@
 - **باكاب مخصص:** إذا لعبتك مو موجودة بقاعدة البيانات، "ضيف بالاسم" بيه زر "لعبتي مو موجودة: باكاب مخصص" ياخذك لاختيار مجلد سيفاتها.
 
 ### English
+- **Browsers:** back up and restore bookmarks, history, saved passwords, extensions and settings of Chrome, Edge, Brave, Opera, Vivaldi and Firefox, like a game's saves.
 - **Switch save moves:** pick the profile to move from and to, and device saves (shared by all profiles) move too.
 - **Open license:** the project is now GPL-3.0-or-later.
 - **Program details:** the Windows programs carry a description and publisher, so Windows Defender is less likely to flag them.

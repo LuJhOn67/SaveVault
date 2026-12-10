@@ -118,6 +118,12 @@ pub fn game_marks(cfg: &Config, ctx: &mut Ctx) -> Vec<(String, PathBuf)> {
         if !g.db {
             continue;
         }
+        // A browser: any program with its name (chrome.exe...), wherever it's installed.
+        let browser = crate::browsers::programs(&g.name);
+        if !browser.is_empty() {
+            v.extend(browser.iter().map(|p| (g.name.clone(), PathBuf::from(p))));
+            continue;
+        }
         if let Some((db, env)) = both {
             if let Some(dir) = db.get(&g.name).and_then(|d| env.find_install_dir(d)) {
                 if usable(&dir) {
@@ -137,7 +143,9 @@ pub fn running_games(marks: &[(String, PathBuf)]) -> HashSet<String> {
         .filter(|(_, mark)| {
             let m = resolve::key(mark);
             let pre = format!("{m}\\");
-            exes.iter().any(|e| *e == m || e.starts_with(&pre))
+            // A bare program name (a browser's) matches that program anywhere.
+            let name = (!m.contains('\\')).then(|| format!("\\{m}"));
+            exes.iter().any(|e| *e == m || e.starts_with(&pre) || name.as_ref().is_some_and(|n| e.ends_with(n.as_str())))
         })
         .map(|(n, _)| n.clone())
         .collect()
@@ -215,4 +223,17 @@ pub fn watch_loop(paused: &dyn Fn() -> bool, on_event: &dyn Fn(Event)) -> Result
 
 fn modified(p: &Path) -> Option<SystemTime> {
     std::fs::metadata(p).and_then(|m| m.modified()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn bare_program_name_matches_anywhere() {
+        // This test's own program is running, wherever cargo put it.
+        let me = std::env::current_exe().unwrap();
+        let name = me.file_name().unwrap().to_owned();
+        let marks = vec![("me".to_string(), std::path::PathBuf::from(&name)), ("other".to_string(), "no-such-program.exe".into())];
+        let r = super::running_games(&marks);
+        assert!(r.contains("me") && !r.contains("other"), "{r:?}");
+    }
 }

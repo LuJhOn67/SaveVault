@@ -199,6 +199,11 @@ A portable emulator in its own folder (RPCS3 always is on Windows): press "Add b
 
 **نقل السيفات لمحاكي ثاني:** الإعدادات ← المحاكيات ← انقل السيفات... ينسخ سيف كل لعبة بين محاكيات السويتش (Yuzu و Eden و Suyu و Sudachi و Citron و Ryujinx) أو محاكيات الـ 3DS (Citra و Lime3DS و Azahar). السيفات اللي جانت بالمحاكي الثاني تنحفظ أول بمجلد الباكابات. Ryujinx ياخذ بس سيفات الألعاب اللي اشتغلت بيه مرة، فشغّل اللعبة بيه مرة أول. وسد المحاكيين قبل النقل. سيفات الجهاز (المشتركة بين كل البروفايلات) تنتقل هم. إذا عندك أكثر من بروفايل، تكدر تختاره من سطر "البروفايل" بالنافذة.
 
+## Browsers
+Chrome, Edge, Brave, Opera, Opera GX, Vivaldi, Chromium and Firefox show up in "Find my installed games" as "<browser> (browser data)", like a game: bookmarks, history, saved passwords, cookies, extensions, open tabs and settings of every profile, not the cache. Restore puts them back (on a new PC or after reinstalling the browser); to move them into a different browser, use that browser's own import. Close the browser first: while it's open its files are locked, so a backup skips it, and "Back up when a game closes" backs it up when you close it. Edge often keeps running in the background (Settings → System → Startup boost off). Chromium browsers on Windows lock passwords and cookies to your Windows account, so those come back only on the same account; bookmarks, history and extensions go anywhere. Firefox passwords move anywhere.
+
+بالعربي: المتصفحات (Chrome و Edge و Brave و Opera و Vivaldi و Firefox) تطلع بـ "دوّر على ألعابي المنصّبة" مثل لعبة: المفضلة والهستوري وكلمات السر والإضافات والتابات والإعدادات لكل البروفايلات. سد المتصفح قبل الباكاب أو الريستور. بالويندوز، كلمات سر Chrome و Edge و Brave ترجع بس على نفس حساب الويندوز، أما المفضلة والهستوري فتروح لأي مكان.
+
 ## Smaller, faster backups (snapshots)
 New backups are snapshots (`.svb`): a small list of every save file and its hash. File contents are stored once in `<game>\data\` (gzip) and shared by all snapshots of that game, so a file that didn't change takes no space and isn't read again. Deleting or pruning backups also removes stored files nothing uses anymore. Export always writes a normal `.zip`. Old `.zip` backups keep working. Turn it off in Settings (or `set-plain true`) to get a full zip every time.
 
