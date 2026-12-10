@@ -1,9 +1,10 @@
 [package]
 name = "savevault"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 description = "Back up game saves, move them anywhere, and put them back"
 repository = "https://github.com/LuJhOn67/SaveVault"
+license = "GPL-3.0-or-later"
 
 # Linux .deb (CI: cargo deb --no-build). The CLI is `savevault`, the window `savevault-gui`.
 [package.metadata.deb]
@@ -20,7 +21,7 @@ assets = [
 # Fedora / openSUSE package (CI: cargo generate-rpm). Library needs are found on their own,
 # except libxkbcommon, which the window loads at runtime; named by library so both distros match.
 [package.metadata.generate-rpm]
-license = "Unknown" # the repo has no license file yet
+license = "GPL-3.0-or-later"
 assets = [
     { source = "target/release/savevault", dest = "/usr/bin/savevault", mode = "755" },
     { source = "target/release/savevault-gui", dest = "/usr/bin/savevault-gui", mode = "755" },

@@ -7,7 +7,7 @@ pkgrel=1
 pkgdesc="Back up game saves, move them anywhere, and put them back"
 arch=('x86_64')
 url="https://github.com/LuJhOn67/SaveVault"
-license=('unknown') # the repo has no license file yet
+license=('GPL-3.0-or-later')
 # The window links fontconfig and loads libxkbcommon at runtime.
 depends=('glibc' 'gcc-libs' 'fontconfig' 'libxkbcommon' 'libxkbcommon-x11')
 options=('!debug' '!strip')

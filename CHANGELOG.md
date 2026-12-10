@@ -1,9 +1,11 @@
 # SaveVault changelog
 
-## v1.3 (next)
+## v1.3 (2026-12-10)
 
 ### بالعربي
 - **نقل سيفات السويتش:** تكدر تختار البروفايل اللي ينتقل منه وإليه، وسيفات الجهاز (المشتركة بين البروفايلات) تنتقل هم.
+- **رخصة مفتوحة:** المشروع صار تحت رخصة GPL-3.0.
+- **معلومات البرنامج:** البرنامج صار بيه وصف واسم واضح، حتى Windows Defender يشك بيه أقل.
 - **تحديث من داخل البرنامج (ويندوز):** زر "حدّثه" ينزّل الإصدار الجديد ويبدّله ويفتح البرنامج مرة ثانية.
 - **محاكيات أكثر:** ePSXe و Project64 و Snes9x و DeSmuME و Flycast و Mupen64Plus.
 - **نسخة بالكلاود:** النسخة الثانية تكدر تروح لـ Google Drive أو OneDrive أو Dropbox بدوسة (إذا برنامجهم منصّب)، أو لأي كلاود ثاني عن طريق rclone (يربط Google Drive من المتصفح).
@@ -11,6 +13,8 @@
 
 ### English
 - **Switch save moves:** pick the profile to move from and to, and device saves (shared by all profiles) move too.
+- **Open license:** the project is now GPL-3.0-or-later.
+- **Program details:** the Windows programs carry a description and publisher, so Windows Defender is less likely to flag them.
 - **Update from the window (Windows):** the Update button downloads the new version, swaps it in and opens SaveVault again.
 - **More emulators:** ePSXe, Project64, Snes9x, DeSmuME, Flycast and Mupen64Plus.
 - **Cloud copy:** the second copy can go to Google Drive, OneDrive or Dropbox in one click (when their app is installed), or to any other cloud through rclone (Google Drive sign-in from the browser).

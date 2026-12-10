@@ -277,3 +277,8 @@ Settings: `%APPDATA%\SaveVault\config.toml`. Backups: `Documents\SaveVault Backu
 Linux (e.g. Ubuntu, or WSL): install Rust and `libfontconfig1-dev libxkbcommon-dev libwayland-dev`, then the same `cargo build --release` gives `target/release/savevault-gui` and `target/release/savevault`.
 
 GitHub Actions (`.github/workflows/build.yml`) builds and tests both on every push, and attaches the Windows zip and installer (Inno Setup, `installer/savevault.iss`) and the Linux tar.gz, .deb (cargo-deb), .rpm (cargo-generate-rpm) and Arch package (`installer/PKGBUILD`, built with makepkg in an Arch container) to each published release. Before that, the .rpm and the Arch package are installed in Fedora and Arch containers and checked.
+
+## License
+GPL-3.0-or-later (see `LICENSE`): use, change and share SaveVault freely; changed versions you share must stay open under the same license.
+
+بالعربي: الرخصة GPL-3.0: تكدر تستعمل SaveVault وتغيّره وتنشره ببلاش، بس أي نسخة معدّلة تنشرها لازم تبقى مفتوحة بنفس الرخصة.
