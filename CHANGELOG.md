@@ -4,12 +4,14 @@
 
 ### بالعربي
 - **نقل سيفات السويتش:** تكدر تختار البروفايل اللي ينتقل منه وإليه، وسيفات الجهاز (المشتركة بين البروفايلات) تنتقل هم.
+- **تحديث من داخل البرنامج (ويندوز):** زر "حدّثه" ينزّل الإصدار الجديد ويبدّله ويفتح البرنامج مرة ثانية.
 - **محاكيات أكثر:** ePSXe و Project64 و Snes9x و DeSmuME و Flycast و Mupen64Plus.
 - **نسخة بالكلاود:** النسخة الثانية تكدر تروح لـ Google Drive أو OneDrive أو Dropbox بدوسة (إذا برنامجهم منصّب)، أو لأي كلاود ثاني عن طريق rclone (يربط Google Drive من المتصفح).
 - **باكاب مخصص:** إذا لعبتك مو موجودة بقاعدة البيانات، "ضيف بالاسم" بيه زر "لعبتي مو موجودة: باكاب مخصص" ياخذك لاختيار مجلد سيفاتها.
 
 ### English
 - **Switch save moves:** pick the profile to move from and to, and device saves (shared by all profiles) move too.
+- **Update from the window (Windows):** the Update button downloads the new version, swaps it in and opens SaveVault again.
 - **More emulators:** ePSXe, Project64, Snes9x, DeSmuME, Flycast and Mupen64Plus.
 - **Cloud copy:** the second copy can go to Google Drive, OneDrive or Dropbox in one click (when their app is installed), or to any other cloud through rclone (Google Drive sign-in from the browser).
 - **Custom backup:** when a game isn't in the database, Add by name has a "My game isn't here: custom backup" button that takes you to pick its save folder.

@@ -1758,6 +1758,12 @@ This can't be undone.", "تمسح باكاب {when}؟
     });
 
     // Tell about a newer release once per start; no internet = no banner.
+    #[cfg(windows)]
+    savevault::update::remove_old();
+    // An update's Setup closes the helper; bring it back if it's wanted.
+    if st(|s| s.cfg.watch || s.cfg.hotkey) {
+        let _ = helper::start();
+    }
     let update_url: std::sync::Arc<std::sync::Mutex<String>> = Default::default();
     {
         let weak = ui.as_weak();
@@ -1771,8 +1777,16 @@ This can't be undone.", "تمسح باكاب {when}؟
             }
         });
     }
+    let w = ui.as_weak();
     ui.on_open_update(move || {
-        if let Ok(u) = update_url.lock() {
+        let ui = w.unwrap();
+        // Windows: download and swap in the new version, then quit so it can take over.
+        if cfg!(windows) {
+            let tag = ui.get_update_tag().to_string();
+            run_bg(&ui, &tr!("downloading SaveVault {}", "دا أنزّل SaveVault {}", tag), move || savevault::update::update_to(&tag), |_, ()| {
+                let _ = slint::quit_event_loop();
+            });
+        } else if let Ok(u) = update_url.lock() {
             explorer(&u);
         }
     });

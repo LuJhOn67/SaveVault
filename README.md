@@ -236,6 +236,11 @@ Games that are only played online (Fortnite, CS2, Valorant, Apex...) keep their 
 
 بالعربي: ألعاب الأونلاين بس (مثل Fortnite و CS2) ما ينسوّالها باكاب أبد، لأن تقدمها محفوظ بسيرفرات اللعبة.
 
+## Updates
+When a newer SaveVault is out, a bar at the top says so. On Windows, **Update** downloads it from GitHub and puts it in place: an installed copy runs the new Setup quietly and opens again; a portable copy swaps its two programs for the new ones (the old ones are renamed and deleted at the next start) and opens again. On Linux the button opens the release page.
+
+بالعربي: لمن ينزل إصدار جديد يطلع شريط فوك. بالويندوز دوس **"حدّثه"**: ينزّل الإصدار الجديد ويحطه بمكان القديم ويفتح البرنامج مرة ثانية، سواء جان منصّب أو پورتابل. باللينكس الزر يفتح صفحة الإصدار.
+
 ## Linux
 The packages install `savevault-gui` (the window, in the app menu) and `savevault` (command line):
 - Debian, Ubuntu, Mint, Pop!_OS: `sudo apt install ./SaveVault-<version>-amd64.deb`

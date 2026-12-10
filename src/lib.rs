@@ -11,6 +11,7 @@ pub mod registry;
 pub mod resolve;
 pub mod scan;
 pub mod souls;
+pub mod update;
 pub mod vault;
 pub mod watch;
 pub mod online;
