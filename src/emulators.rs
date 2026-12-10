@@ -115,6 +115,17 @@ pub const EMUS: &[Emu] = &[
         "<home>/.var/app/org.libretro.RetroArch/config/retroarch/saves",
         "<home>/.var/app/org.libretro.RetroArch/config/retroarch/states",
     ] },
+    // Older emulators that keep saves next to the program (portable by design).
+    Emu { name: "ePSXe", exe: "epsxe", files: &["<base>/memcards", "<base>/sstates"] },
+    Emu { name: "Project64", exe: "project64", files: &["<base>/Save"] },
+    Emu { name: "Snes9x", exe: "snes9x", files: &["<base>/Saves"] },
+    Emu { name: "DeSmuME", exe: "desmume", files: &["<base>/Battery", "<base>/States"] },
+    Emu { name: "Flycast", exe: "flycast", files: &[
+        "<base>/data",
+        "<xdgData>/flycast",
+        "<home>/.var/app/org.flycast.Flycast/data/flycast",
+    ] },
+    Emu { name: "Mupen64Plus", exe: "mupen64plus", files: &["<xdgData>/mupen64plus/save"] },
 ];
 
 /// Adds the emulators to the database: missing paths go into the existing entry, missing emulators are added.
