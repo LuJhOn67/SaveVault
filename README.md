@@ -34,6 +34,8 @@ Back up game saves to zip files, move them anywhere, and restore them to where t
 **6. نسخة ثانية بمكان ثاني**
 - الإعدادات ← **النسخة الثانية** ← **"ضبّطها..."** ← **"اختار مجلد..."**. اختار فلاشة أو مجلد OneDrive أو Google Drive.
 - من هسه كل باكاب جديد ينسخ هناك هم كملف zip عادي.
+- **الكلاود:** إذا عندك برنامج Google Drive أو OneDrive أو Dropbox (أو iCloud، Box، Nextcloud، pCloud)، يطلع زر باسمه تحت **"الكلاود"**. دوسه والنسخ تنحط بمجلده، والبرنامج يرفعها.
+- **بدون برنامج الكلاود** (أو MEGA، S3، و70 غيرها): يحتاج برنامج rclone المجاني. دوس **"نصّب rclone"**، وبعدين **"اربط Google Drive"** (يفتح المتصفح تسجّل دخول) أو **"كلاود ثاني..."**. النسخ تنعمل أول بمجلد `cloud copies` جنب الإعدادات، وبعدين rclone يرفعها لمجلد SaveVault بالكلاود. ومن سطر الأوامر: `savevault mirror gdrive:SaveVault`.
 - تريد تقفلها؟ اكتب كلمة سر ودوس **"احفظ كلمة السر"**. **اكتب كلمة السر بمكان**، لأن بدونها النسخ ما تنفتح.
 - إذا الفلاشة جانت مو مشبوكة، رجّعها ودوس **"انسخ كل الباكابات هسه"**.
 
@@ -102,6 +104,8 @@ Back up game saves to zip files, move them anywhere, and restore them to where t
 **6. A second copy somewhere else**
 - Settings → **Second copy** → **Set up...** → **Choose folder...**. Pick a USB drive or a OneDrive / Google Drive folder.
 - From now on every new backup is also copied there as a normal zip.
+- **Cloud:** with the Google Drive, OneDrive or Dropbox app (or iCloud, Box, Nextcloud, pCloud), a button with its name shows under **Cloud**. Press it and the copies go into its folder; the app uploads them.
+- **Without the cloud's app** (or MEGA, S3 and 70 more): this needs the free rclone program. Press **Install rclone**, then **Connect Google Drive** (signs in through the browser) or **Another cloud...**. Copies are made in a `cloud copies` folder next to the settings first, then rclone uploads them to a SaveVault folder in the cloud. Command line: `savevault mirror gdrive:SaveVault`.
 - To lock the copies, type a password and press **Save password**. **Write the password down**: without it the copies can't be opened.
 - If the drive was unplugged, plug it back in and press **Copy all backups now**.
 

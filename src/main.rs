@@ -149,7 +149,7 @@ enum Cmd {
     },
     /// What changed between two backups of a game (1 = newest). Without B: compared with the saves now
     Compare { name: String, a: usize, b: Option<usize> },
-    /// A second folder (USB, OneDrive...) that gets a .zip copy of every new backup. "off" turns it off
+    /// A second folder (USB, OneDrive...) or rclone remote ("gdrive:SaveVault") that gets a .zip copy of every new backup. "off" turns it off
     Mirror {
         path: String,
         /// Lock the copies with this password (AES-256; 7-Zip opens them). "" removes it

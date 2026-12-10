@@ -415,7 +415,7 @@ fn refresh(ui: &AppWindow) {
     ui.set_watch_on(watch_on);
     ui.set_snapshots(snapshots);
     let (grid, hotkey, mirror, locked) =
-        st(|s| (s.cfg.grid, s.cfg.hotkey, s.cfg.mirror_root().map(|p| p.display().to_string()).unwrap_or_default(), !s.cfg.mirror_key.is_empty()));
+        st(|s| (s.cfg.grid, s.cfg.hotkey, s.cfg.mirror_dir.clone().filter(|d| savevault::cloud::is_remote(d)).or_else(|| s.cfg.mirror_root().map(|p| p.display().to_string())).unwrap_or_default(), !s.cfg.mirror_key.is_empty()));
     ui.set_grid_view(grid);
     ui.set_hotkey_on(hotkey);
     ui.set_mirror_dir(mirror.into());
@@ -467,6 +467,42 @@ fn show_emus(ui: &AppWindow) {
     }
     ui.set_emu_from_profiles(ModelRc::new(VecModel::from(fp)));
     ui.set_emu_to_profiles(ModelRc::new(VecModel::from(tp)));
+}
+
+/// Fills the cloud part of the second-copy dialog.
+fn show_cloud(ui: &AppWindow) {
+    let labels: Vec<SharedString> = savevault::cloud::folders().iter().map(|(a, p)| format!("{a}  ({})", p.display()).into()).collect();
+    ui.set_cloud_folders(ModelRc::new(VecModel::from(labels)));
+    ui.set_has_rclone(savevault::cloud::rclone().is_some());
+    let remotes: Vec<SharedString> = savevault::cloud::remotes().into_iter().map(Into::into).collect();
+    if ui.get_remote_pick() >= remotes.len() as i32 {
+        ui.set_remote_pick(0);
+    }
+    ui.set_rclone_remotes(ModelRc::new(VecModel::from(remotes)));
+}
+
+/// Sets the second copy's place, then copies what's already there so it's complete from the start.
+fn use_mirror(ui: &AppWindow, place: &str) {
+    if let Err(e) = st(|s| savevault::set_mirror(&mut s.cfg, place)) {
+        err(ui, e);
+        return;
+    }
+    refresh(ui);
+    run_bg(ui, &tr!("making second copies", "دا أسوي النسخ الثانية"), || savevault::mirror_all(&Config::load()?), |ui, _| refresh(ui));
+}
+
+/// Opens a console window running rclone (Windows); elsewhere says what to type.
+fn rclone_console(ui: &AppWindow, args: &[&str]) {
+    #[cfg(windows)]
+    {
+        // The program found, not the name: this window's PATH predates an rclone just installed.
+        if let Some(exe) = savevault::cloud::rclone() {
+            let _ = Command::new("cmd").args(["/c", "start", ""]).arg(exe).args(args).spawn();
+        }
+    }
+    #[cfg(not(windows))]
+    append_log(ui, &tr!("Run this in a terminal: {}", "شغّل هذا بالترمنال: {}", args.join(" ")));
+    let _ = ui;
 }
 
 /// Fills the souls dialog: accounts, save folders, and the games to pick from.
@@ -1611,13 +1647,62 @@ This can't be undone.", "تمسح باكاب {when}؟
     ui.on_choose_mirror(move || {
         let ui = w.unwrap();
         let Some(p) = pick_folder(&tr!("Where should the second copies go? (USB, OneDrive, Google Drive...)", "وين تنحط النسخ الثانية؟ (فلاشة، OneDrive، Google Drive...)")) else { return };
-        if let Err(e) = st(|s| savevault::set_mirror(&mut s.cfg, &p.display().to_string())) {
-            err(&ui, e);
-            return;
+        use_mirror(&ui, &p.display().to_string());
+    });
+
+    let w = ui.as_weak();
+    ui.on_open_mirror(move || {
+        let ui = w.unwrap();
+        show_cloud(&ui);
+        ui.set_dialog("mirror".into());
+    });
+
+    let w = ui.as_weak();
+    ui.on_use_cloud_folder(move |i| {
+        let ui = w.unwrap();
+        if let Some((_, p)) = usize::try_from(i).ok().and_then(|i| savevault::cloud::folders().into_iter().nth(i)) {
+            use_mirror(&ui, &p.join("SaveVault").display().to_string());
         }
-        refresh(&ui);
-        // Copy what's already there, so the second copy is complete from the start.
-        run_bg(&ui, &tr!("making second copies", "دا أسوي النسخ الثانية"), || savevault::mirror_all(&Config::load()?), |ui, _| refresh(ui));
+    });
+
+    let w = ui.as_weak();
+    ui.on_use_remote(move |i| {
+        let ui = w.unwrap();
+        if let Some(r) = usize::try_from(i).ok().and_then(|i| savevault::cloud::remotes().into_iter().nth(i)) {
+            use_mirror(&ui, &r);
+        }
+    });
+
+    let w = ui.as_weak();
+    ui.on_connect_gdrive(move || {
+        let ui = w.unwrap();
+        run_bg(
+            &ui,
+            &tr!("sign in to Google Drive in the browser", "سجّل دخول لـ Google Drive بالمتصفح"),
+            savevault::cloud::connect_google_drive,
+            |ui, remote| {
+                show_cloud(ui);
+                use_mirror(ui, &remote);
+            },
+        );
+    });
+
+    let w = ui.as_weak();
+    ui.on_rclone_setup(move || {
+        let ui = w.unwrap();
+        rclone_console(&ui, &["config"]);
+        append_log(&ui, &tr!("Set up the cloud in rclone's window, then open this dialog again.", "ضبّط الكلاود بنافذة rclone، وبعدين افتح هالنافذة مرة ثانية."));
+    });
+
+    let w = ui.as_weak();
+    ui.on_install_rclone(move || {
+        let ui = w.unwrap();
+        #[cfg(windows)]
+        let _ = Command::new("cmd").args(["/c", "start", "winget", "install", "-e", "--id", "Rclone.Rclone"]).spawn();
+        #[cfg(not(windows))]
+        append_log(&ui, &tr!("Install rclone with your package manager (e.g. sudo apt install rclone), then open this dialog again.", "نصّب rclone من مدير الحزم (مثلاً sudo apt install rclone)، وبعدين افتح هالنافذة مرة ثانية."));
+        #[cfg(windows)]
+        append_log(&ui, &tr!("Installing rclone in the new window. When it's done, open this dialog again.", "دا ينصّب rclone بالنافذة الجديدة. لمن يخلص، افتح هالنافذة مرة ثانية."));
     });
 
     let w = ui.as_weak();

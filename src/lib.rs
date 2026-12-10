@@ -1,6 +1,7 @@
 pub mod log;
 
 pub mod app;
+pub mod cloud;
 pub mod config;
 pub mod db;
 pub mod emulators;

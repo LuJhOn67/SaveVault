@@ -362,6 +362,16 @@ export component AppWindow inherits Window {
     callback emu-move(int, int, string, string);
     callback set-hotkey(bool);
     callback choose-mirror();
+    callback open-mirror();
+    in property <[string]> cloud-folders;
+    in property <bool> has-rclone;
+    in property <[string]> rclone-remotes;
+    in-out property <int> remote-pick;
+    callback use-cloud-folder(int);
+    callback connect-gdrive();
+    callback use-remote(int);
+    callback rclone-setup();
+    callback install-rclone();
     callback mirror-off();
     callback set-password(string);
     callback mirror-all();
@@ -1285,7 +1295,7 @@ export component AppWindow inherits Window {
                     }
                     Button {
                         text: L.t("Set up...", "ضبّطها...");
-                        clicked => { root.dialog = "mirror"; }
+                        clicked => { root.open-mirror(); }
                     }
                 }
                 Heading { text: L.t("Backup style", "نوع الباكاب"); }
@@ -1426,7 +1436,7 @@ export component AppWindow inherits Window {
         width: root.width;
         height: root.height;
         title: L.t("Second copy of every backup", "نسخة ثانية من كل باكاب");
-        panel-height: 520px;
+        panel-height: 700px;
         Muted {
             text: L.t("Every new backup is also copied here as a normal .zip. Pick a USB drive, or a OneDrive or Google Drive folder, so your saves survive if the backups drive dies.",
                       "كل باكاب جديد ينسخ هنا هم كملف zip عادي. اختار فلاشة، أو مجلد OneDrive أو Google Drive، حتى إذا خرب هارد الباكابات تبقى سيفاتك.");
@@ -1460,6 +1470,55 @@ export component AppWindow inherits Window {
             text: L.t("\"Copy all\" copies the backups that aren't there yet, e.g. after plugging the drive back in.",
                       "\"انسخ الكل\" ينسخ الباكابات اللي بعدها مو هناك، مثلاً بعد ما ترجّع الفلاشة.");
             wrap: word-wrap;
+        }
+        Heading { text: L.t("Cloud", "الكلاود"); }
+        Muted {
+            text: root.cloud-folders.length > 0
+                ? L.t("Cloud app folders on this PC. The app uploads what goes in them:", "مجلدات برامج الكلاود بحاسبتك. البرنامج يرفع اللي ينحط بيها:")
+                : L.t("No cloud app folder found (Google Drive, OneDrive, Dropbox...).", "ما لكيت مجلد برنامج كلاود (Google Drive، OneDrive، Dropbox...).");
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: L.ar ? end : start;
+            for c[i] in root.cloud-folders: Button {
+                text: c;
+                enabled: !root.busy;
+                clicked => { root.use-cloud-folder(i); }
+            }
+        }
+        Muted {
+            text: root.has-rclone
+                ? L.t("Or straight to a cloud account through rclone (Google Drive, MEGA, pCloud, Dropbox, S3 and 70 more):", "أو مباشرة لحساب كلاود عن طريق rclone (Google Drive، MEGA، pCloud، Dropbox، S3 و70 غيرها):")
+                : L.t("Straight to a cloud account without its app (Google Drive, MEGA, pCloud, S3 and 70 more) needs the free rclone program.", "حتى ترفع مباشرة لحساب كلاود بدون برنامجه (Google Drive، MEGA، pCloud، S3 و70 غيرها) تحتاج برنامج rclone المجاني.");
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: L.ar ? end : start;
+            if !root.has-rclone: Button {
+                text: L.t("Install rclone", "نصّب rclone");
+                clicked => { root.install-rclone(); }
+            }
+            if root.has-rclone: Button {
+                text: L.t("Connect Google Drive", "اربط Google Drive");
+                enabled: !root.busy;
+                clicked => { root.connect-gdrive(); }
+            }
+            if root.has-rclone && root.rclone-remotes.length > 0: ComboBox {
+                width: 180px;
+                model: root.rclone-remotes;
+                current-index <=> root.remote-pick;
+            }
+            if root.has-rclone && root.rclone-remotes.length > 0: Button {
+                text: L.t("Use", "استعمل");
+                enabled: !root.busy;
+                clicked => { root.use-remote(root.remote-pick); }
+            }
+            if root.has-rclone: Button {
+                text: L.t("Another cloud...", "كلاود ثاني...");
+                clicked => { root.rclone-setup(); }
+            }
         }
         Heading { text: L.t("Password (optional)", "كلمة سر (اختياري)"); }
         Muted {

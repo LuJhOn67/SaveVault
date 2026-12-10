@@ -334,6 +334,9 @@ fn second_copy(cfg: &Config, game: &str, backup: &Path) {
             if cfg.keep > 0 {
                 let _ = vault::prune_mirror(&mirror, game, cfg.keep);
             }
+            if let Err(e) = crate::cloud::push(cfg, &[game]) {
+                say!("{}", crate::tr!("  cloud upload FAILED (the backup and the local copy are fine): {e:#}", "  الرفع للكلاود فشل (الباكاب والنسخة المحلية سليمة): {e:#}"));
+            }
         }
         Err(e) => say!("{}", crate::tr!("  second copy FAILED (the backup itself is fine): {e:#}", "  النسخة الثانية فشلت (الباكاب نفسه سليم): {e:#}")),
     }
@@ -345,6 +348,21 @@ pub fn set_mirror(cfg: &mut Config, path: &str) -> Result<()> {
         cfg.mirror_dir = None;
         cfg.save()?;
         say!("{}", crate::tr!("Second copies are off.", "انطفت النسخة الثانية."));
+        return Ok(());
+    }
+    if crate::cloud::is_remote(path) {
+        let remote = crate::cloud::target(path);
+        if crate::cloud::rclone().is_none() {
+            bail!("rclone isn't installed (rclone.org/downloads, or: winget install Rclone.Rclone)");
+        }
+        let name = &remote[..=remote.find(':').unwrap_or(0)];
+        if !crate::cloud::remotes().iter().any(|r| r == name) {
+            bail!("rclone has no remote called {name} (set one up with: rclone config)");
+        }
+        cfg.mirror_dir = Some(remote.clone());
+        std::fs::create_dir_all(crate::cloud::staging(cfg))?;
+        cfg.save()?;
+        say!("{}", crate::tr!("Every new backup also gets a copy in {remote} (through rclone)", "كل باكاب جديد تنحط منه نسخة هم بـ {remote} (عن طريق rclone)"));
         return Ok(());
     }
     let p = paths::expand(path);
@@ -376,7 +394,10 @@ pub fn mirror_all(cfg: &Config) -> Result<usize> {
             vault::prune_mirror(&mirror, &g.name, cfg.keep)?;
         }
     }
-    say!("{}", crate::tr!("Second copies: {n} copied to {}", "النسخ الثانية: انسخ {n} لـ {}", mirror.display()));
+    let names: Vec<&str> = cfg.games.iter().map(|g| g.name.as_str()).collect();
+    crate::cloud::push(cfg, &names)?;
+    let place = cfg.mirror_dir.clone().filter(|d| crate::cloud::is_remote(d)).unwrap_or_else(|| mirror.display().to_string());
+    say!("{}", crate::tr!("Second copies: {n} copied to {}", "النسخ الثانية: انسخ {n} لـ {}", place));
     Ok(n)
 }
 

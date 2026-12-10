@@ -99,7 +99,9 @@ impl Config {
     }
 
     pub fn mirror_root(&self) -> Option<PathBuf> {
-        self.mirror_dir.as_deref().filter(|d| !d.trim().is_empty()).map(paths::expand)
+        let d = self.mirror_dir.as_deref().filter(|d| !d.trim().is_empty())?;
+        // An rclone remote: copies are made locally, then uploaded.
+        Some(if crate::cloud::is_remote(d) { crate::cloud::staging(self) } else { paths::expand(d) })
     }
 
     /// The second-copy password, if one is set.

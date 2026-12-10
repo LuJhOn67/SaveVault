@@ -4,10 +4,12 @@
 
 ### بالعربي
 - **نقل سيفات السويتش:** تكدر تختار البروفايل اللي ينتقل منه وإليه، وسيفات الجهاز (المشتركة بين البروفايلات) تنتقل هم.
+- **نسخة بالكلاود:** النسخة الثانية تكدر تروح لـ Google Drive أو OneDrive أو Dropbox بدوسة (إذا برنامجهم منصّب)، أو لأي كلاود ثاني عن طريق rclone (يربط Google Drive من المتصفح).
 - **باكاب مخصص:** إذا لعبتك مو موجودة بقاعدة البيانات، "ضيف بالاسم" بيه زر "لعبتي مو موجودة: باكاب مخصص" ياخذك لاختيار مجلد سيفاتها.
 
 ### English
 - **Switch save moves:** pick the profile to move from and to, and device saves (shared by all profiles) move too.
+- **Cloud copy:** the second copy can go to Google Drive, OneDrive or Dropbox in one click (when their app is installed), or to any other cloud through rclone (Google Drive sign-in from the browser).
 - **Custom backup:** when a game isn't in the database, Add by name has a "My game isn't here: custom backup" button that takes you to pick its save folder.
 
 ## v1.2 (2026-12-06)
