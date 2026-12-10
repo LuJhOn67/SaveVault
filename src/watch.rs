@@ -226,7 +226,7 @@ fn modified(p: &Path) -> Option<SystemTime> {
 }
 
 #[cfg(test)]
-mod tests {
+mod mark_tests {
     #[test]
     fn bare_program_name_matches_anywhere() {
         // This test's own program is running, wherever cargo put it.
