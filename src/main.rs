@@ -134,6 +134,12 @@ enum Cmd {
         from: Option<usize>,
         /// Number from the list
         to: Option<usize>,
+        /// Switch profile to take saves from (any start of its ID; default: the one with the most games)
+        #[arg(long)]
+        from_profile: Option<String>,
+        /// Switch profile to put saves into (any start of its ID; default: the one with the most games)
+        #[arg(long)]
+        to_profile: Option<String>,
     },
     /// Read every backup and make sure it can be restored (one game, or --all)
     Check {
@@ -555,12 +561,12 @@ fn run(cmd: Cmd) -> Result<()> {
             };
             savevault::souls::swap_file(&file, to, from, out.as_deref(), true)?;
         }
-        Cmd::EmuMove { from, to } => {
+        Cmd::EmuMove { from, to, from_profile, to_profile } => {
             let list = savevault::emulators::installs(&cfg);
             match (from, to) {
                 (Some(f), Some(t)) => {
                     let pick = |n: usize| list.get(n.wrapping_sub(1)).with_context(|| format!("no emulator number {n} (emu-move alone lists them)"));
-                    savevault::emulators::move_saves(pick(f)?, pick(t)?, &cfg.backup_root())?;
+                    savevault::emulators::move_saves(pick(f)?, pick(t)?, &cfg.backup_root(), from_profile.as_deref(), to_profile.as_deref())?;
                 }
                 _ => {
                     for l in savevault::emulators::report(&list) {

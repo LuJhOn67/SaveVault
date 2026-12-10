@@ -1,5 +1,15 @@
 # SaveVault changelog
 
+## v1.3 (next)
+
+### بالعربي
+- **نقل سيفات السويتش:** تكدر تختار البروفايل اللي ينتقل منه وإليه، وسيفات الجهاز (المشتركة بين البروفايلات) تنتقل هم.
+- **باكاب مخصص:** إذا لعبتك مو موجودة بقاعدة البيانات، "ضيف بالاسم" بيه زر "لعبتي مو موجودة: باكاب مخصص" ياخذك لاختيار مجلد سيفاتها.
+
+### English
+- **Switch save moves:** pick the profile to move from and to, and device saves (shared by all profiles) move too.
+- **Custom backup:** when a game isn't in the database, Add by name has a "My game isn't here: custom backup" button that takes you to pick its save folder.
+
 ## v1.2 (2026-12-06)
 
 ### بالعربي

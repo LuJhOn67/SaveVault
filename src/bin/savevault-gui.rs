@@ -452,6 +452,21 @@ fn show_emus(ui: &AppWindow) {
         ui.set_emu_to(last.clamp(0, 1));
     }
     ui.set_emu_names(ModelRc::new(VecModel::from(names)));
+    // Profiles of the two picked emulators: "<first 8 of the ID> (<n> games)", most games first.
+    let labels = |k: i32| -> Vec<SharedString> {
+        let Some(i) = usize::try_from(k).ok().and_then(|k| list.get(k)) else { return vec![] };
+        let p = savevault::emulators::profiles(i).unwrap_or_default();
+        p.iter().map(|(id, n)| SharedString::from(tr!("{} ({n} games)", "{} ({n} لعبة)", &id[..8]))).collect()
+    };
+    let (fp, tp) = (labels(ui.get_emu_from()), labels(ui.get_emu_to()));
+    if ui.get_emu_from_profile() >= fp.len() as i32 {
+        ui.set_emu_from_profile(0);
+    }
+    if ui.get_emu_to_profile() >= tp.len() as i32 {
+        ui.set_emu_to_profile(0);
+    }
+    ui.set_emu_from_profiles(ModelRc::new(VecModel::from(fp)));
+    ui.set_emu_to_profiles(ModelRc::new(VecModel::from(tp)));
 }
 
 /// Fills the souls dialog: accounts, save folders, and the games to pick from.
@@ -1337,7 +1352,10 @@ This can't be undone.", "تمسح باكاب {when}؟
     });
 
     let w = ui.as_weak();
-    ui.on_emu_move(move |from, to| {
+    ui.on_emu_picked(move || show_emus(&w.unwrap()));
+
+    let w = ui.as_weak();
+    ui.on_emu_move(move |from, to, from_profile, to_profile| {
         let ui = w.unwrap();
         let (cfg_backups, list) = st(|s| (s.cfg.backup_root(), savevault::emulators::installs(&s.cfg)));
         // The list is found again here: only go on if both picks are still the emulators shown.
@@ -1354,7 +1372,12 @@ This can't be undone.", "تمسح باكاب {when}؟
         run_bg(
             &ui,
             &tr!("moving the saves", "دا أنقل السيفات"),
-            move || savevault::emulators::move_saves(&f, &t, &cfg_backups),
+            // A profile label starts with the first 8 characters of its ID.
+            move || {
+                let (from_profile, to_profile) = (from_profile.to_string(), to_profile.to_string());
+                let id = |l: &str| l.split(' ').next().filter(|s| !s.is_empty()).map(str::to_string);
+                savevault::emulators::move_saves(&f, &t, &cfg_backups, id(&from_profile).as_deref(), id(&to_profile).as_deref())
+            },
             |ui, ()| show_emus(ui),
         );
     });

@@ -158,8 +158,12 @@ pub fn portable(dir: &Path) -> Option<(&'static str, PathBuf)> {
 }
 
 // ------------------------------------------------------------------ moving saves between emulators
-// Switch: the Yuzu family keeps `nand/user/save/0000000000000000/<profile>/<title ID>/`;
-// Ryujinx keeps `bis/user/save/<save ID>/0/` and finds them through its index (imkvdb.arc).
+// Switch: the Yuzu family keeps `nand/user/save/0000000000000000/<profile>/<title ID>/`, device saves
+// (shared by every profile) under the all-zero profile (Eden's savedata_factory.cpp).
+// Ryujinx keeps `bis/user/save/<save ID, lowercase hex>/0/` and finds them through its index,
+// `bis/system/save/8000000000000000/0/imkvdb.arc`. Layout checked against LibHac, the library
+// Ryujinx uses (Kvdb/KeyValueArchive.cs, Fs/Common/SaveDataTypes.cs, FsSrv/SaveDataIndexerValue.cs,
+// Fs/Common/Path.cs, FsSystem/DirectorySaveDataFileSystem.cs at git.ryujinx.app/projects/LibHac).
 // 3DS: Citra, Lime3DS and Azahar share `sdmc/Nintendo 3DS/<id0>/<id1>/title/<high>/<low>/data/`.
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -262,8 +266,12 @@ fn not_empty(p: &Path) -> bool {
     p.read_dir().is_ok_and(|mut d| d.next().is_some())
 }
 
-/// Ryujinx's save index: (program ID, user ID, save type, save ID) for every save.
-fn ryujinx_index(b: &[u8]) -> Result<Vec<(u64, [u8; 16], u8, u64)>> {
+const ZERO_USER: &str = "00000000000000000000000000000000";
+const ACCOUNT: u8 = 1;
+const DEVICE: u8 = 3;
+
+/// Ryujinx's save index: (program ID, user ID as Ryujinx writes it, save type, save ID) for every save.
+fn ryujinx_index(b: &[u8]) -> Result<Vec<(u64, String, u8, u64)>> {
     let u32_at = |o: usize| b.get(o..o + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()) as usize);
     let u64_at = |o: usize| u64::from_le_bytes(b[o..o + 8].try_into().unwrap());
     if b.get(0..4) != Some(b"IMKV") {
@@ -278,40 +286,86 @@ fn ryujinx_index(b: &[u8]) -> Result<Vec<(u64, [u8; 16], u8, u64)>> {
             bail!("Ryujinx's save index isn't in the format SaveVault knows");
         }
         let (k, v) = (o + 12, o + 12 + ks);
-        out.push((u64_at(k), b[k + 8..k + 24].try_into().unwrap(), b[k + 0x20], u64_at(v)));
+        // UserId is two numbers, High then Low.
+        out.push((u64_at(k), format!("{:016x}{:016x}", u64_at(k + 8), u64_at(k + 16)), b[k + 0x20], u64_at(v)));
         o = v + vs;
     }
     Ok(out)
 }
 
-/// Each game's save folder(s), keyed by title ID (3DS: `high/low`), and the folder new games go into.
-fn saves(i: &Install) -> Result<(BTreeMap<String, Vec<PathBuf>>, Option<PathBuf>)> {
+fn ryujinx_entries(i: &Install) -> Result<Vec<(u64, String, u8, u64)>> {
+    let index = i.root.ancestors().nth(2).map(|bis| bis.join("system/save/8000000000000000/0/imkvdb.arc"));
+    match index.map(std::fs::read) {
+        Some(Ok(b)) => ryujinx_index(&b),
+        _ => Ok(vec![]),
+    }
+}
+
+/// Switch user profiles and how many games each has saves for, most first. Empty for 3DS.
+pub fn profiles(i: &Install) -> Result<Vec<(String, usize)>> {
+    let mut v: Vec<(String, usize)> = match i.layout {
+        Layout::Yuzu => dirs(&i.root.join("0000000000000000"))
+            .into_iter()
+            .filter(|(n, _)| hex(n, 32) && !n.eq_ignore_ascii_case(ZERO_USER))
+            .map(|(n, p)| (n, dirs(&p).iter().filter(|(t, _)| hex(t, 16)).count()))
+            .collect(),
+        Layout::Ryujinx => {
+            let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+            for (_, user, kind, _) in ryujinx_entries(i)? {
+                if kind == ACCOUNT {
+                    *counts.entry(user).or_default() += 1;
+                }
+            }
+            counts.into_iter().collect()
+        }
+        Layout::N3ds => vec![],
+    };
+    v.sort_by(|a, b| b.1.cmp(&a.1));
+    Ok(v)
+}
+
+/// The profile asked for (any start of its ID, any case), or the one with the most games.
+fn pick_profile(i: &Install, want: Option<&str>) -> Result<Option<String>> {
+    let list = profiles(i)?;
+    match want.map(str::to_lowercase) {
+        None => Ok(list.into_iter().next().map(|p| p.0)),
+        Some(w) => list
+            .into_iter()
+            .find(|p| p.0.to_lowercase().starts_with(&w))
+            .map(|p| Some(p.0))
+            .with_context(|| crate::tr!("{} has no profile {w}", "{} ما بيه بروفايل {w}", i.emu)),
+    }
+}
+
+/// Each game's save folder(s), keyed by title ID (device saves: `device/<title ID>`, 3DS: `high/low`),
+/// and the folder new games go into.
+fn saves(i: &Install, profile: Option<&str>) -> Result<(BTreeMap<String, Vec<PathBuf>>, Option<PathBuf>)> {
     let mut titles: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
     match i.layout {
         Layout::Yuzu => {
-            // The profile with the most games; the all-zero one is not a user.
-            let count = |p: &Path| dirs(p).iter().filter(|(n, _)| hex(n, 16)).count();
-            let profile = dirs(&i.root.join("0000000000000000"))
-                .into_iter()
-                .filter(|(n, _)| hex(n, 32) && n.bytes().any(|c| c != b'0'))
-                .max_by_key(|(_, p)| count(p));
-            let Some((_, profile)) = profile else { return Ok((titles, None)) };
+            let base = i.root.join("0000000000000000");
+            for (n, p) in dirs(&base.join(ZERO_USER)).into_iter().filter(|(n, _)| hex(n, 16)) {
+                titles.insert(format!("device/{}", n.to_uppercase()), vec![p]);
+            }
+            let Some(user) = pick_profile(i, profile)? else { return Ok((titles, None)) };
+            let profile = base.join(user);
             for (n, p) in dirs(&profile).into_iter().filter(|(n, _)| hex(n, 16)) {
                 titles.insert(n.to_uppercase(), vec![p]);
             }
             Ok((titles, Some(profile)))
         }
         Layout::Ryujinx => {
-            let index = i.root.ancestors().nth(2).map(|bis| bis.join("system/save/8000000000000000/0/imkvdb.arc"));
-            let Some(Ok(b)) = index.map(std::fs::read) else { return Ok((titles, None)) };
-            let entries: Vec<_> = ryujinx_index(&b)?.into_iter().filter(|e| e.2 == 1).collect();
-            // The user with the most saves.
-            let user = entries.iter().map(|e| e.1).max_by_key(|u| entries.iter().filter(|e| e.1 == *u).count());
-            for (program, _, _, id) in entries.iter().filter(|e| Some(e.1) == user) {
+            let user = pick_profile(i, profile)?;
+            for (program, u, kind, id) in ryujinx_entries(i)? {
+                let key = match kind {
+                    ACCOUNT if Some(&u) == user.as_ref() => format!("{program:016X}"),
+                    DEVICE => format!("device/{program:016X}"),
+                    _ => continue,
+                };
                 let dir = i.root.join(format!("{id:016x}"));
                 let parts: Vec<PathBuf> = ["0", "1"].iter().map(|s| dir.join(s)).filter(|p| p.is_dir()).collect();
                 if !parts.is_empty() {
-                    titles.insert(format!("{program:016X}"), parts);
+                    titles.insert(key, parts);
                 }
             }
             Ok((titles, None))
@@ -348,10 +402,16 @@ pub fn report(list: &[Install]) -> Vec<String> {
     list.iter()
         .enumerate()
         .map(|(n, i)| {
-            let games = match saves(i) {
-                Ok((t, _)) => crate::tr!("{} games", "{} لعبة", t.len()),
+            let mut games = match saves(i, None) {
+                Ok((t, _)) => crate::tr!("{} games", "{} لعبة", t.keys().filter(|k| !k.starts_with("device/")).count()),
                 Err(e) => format!("{e:#}"),
             };
+            if let Ok(p) = profiles(i) {
+                if p.len() > 1 {
+                    let list: Vec<String> = p.iter().map(|(id, n)| format!("{} {n}", &id[..8])).collect();
+                    games += &crate::tr!(" (profiles: {})", " (البروفايلات: {})", list.join(", "));
+                }
+            }
             format!("{} - {games}", head(n, i))
         })
         .collect()
@@ -359,7 +419,8 @@ pub fn report(list: &[Install]) -> Vec<String> {
 
 /// Copies every game's save from one emulator to another of the same console.
 /// Saves already in the target are first copied to `<backups>/Emulator moves/<time>/`.
-pub fn move_saves(from: &Install, to: &Install, backups: &Path) -> Result<()> {
+/// Profiles: any start of the ID; None = the one with the most games.
+pub fn move_saves(from: &Install, to: &Install, backups: &Path, from_profile: Option<&str>, to_profile: Option<&str>) -> Result<()> {
     // Same real folder (also through a link): emptying the target would empty the source.
     if from.real_key() == to.real_key() {
         bail!("{}", crate::tr!("pick two different emulators", "اختار محاكيين مختلفين"));
@@ -367,8 +428,8 @@ pub fn move_saves(from: &Install, to: &Install, backups: &Path) -> Result<()> {
     if from.console() != to.console() {
         bail!("{}", crate::tr!("{} saves don't work on a {} emulator", "سيفات {} ما تشتغل على محاكي {}", from.console(), to.console()));
     }
-    let (src, _) = saves(from)?;
-    let (dst, new_dir) = saves(to)?;
+    let (src, _) = saves(from, from_profile)?;
+    let (dst, new_dir) = saves(to, to_profile)?;
     if src.is_empty() {
         bail!("{}", crate::tr!("{} has no saves", "{} ما بيه سيفات", from.emu));
     }
@@ -382,6 +443,9 @@ pub fn move_saves(from: &Install, to: &Install, backups: &Path) -> Result<()> {
             }
             let targets: Vec<PathBuf> = match (dst.get(title), to.layout, &new_dir) {
                 (Some(t), _, _) => t.clone(),
+                (None, Layout::Yuzu, _) if title.starts_with("device/") => {
+                    vec![to.root.join("0000000000000000").join(ZERO_USER).join(&title["device/".len()..])]
+                }
                 (None, Layout::Yuzu, Some(p)) => vec![p.join(title)],
                 (None, Layout::N3ds, Some(p)) => vec![p.join(title.replace('/', std::path::MAIN_SEPARATOR_STR)).join("data")],
                 // 3DS target with no saves yet: same id folders as the source.
@@ -476,24 +540,66 @@ mod tests {
 
         let inst = |root: &Path| Install { emu: "x".into(), layout: layout_of(root).unwrap(), root: root.to_path_buf() };
         let keep = d.join("backups");
-        move_saves(&inst(&yuzu), &inst(&ryu), &keep).unwrap();
+        move_saves(&inst(&yuzu), &inst(&ryu), &keep, None, None).unwrap();
         assert_eq!(std::fs::read_to_string(ryu.join("0000000000000001/0/save.dat")).unwrap(), "zelda");
         assert!(!ryu.join("0000000000000001/0/old.dat").exists());
         let kept = std::fs::read_dir(keep.join("Emulator moves")).unwrap().next().unwrap().unwrap().path();
         assert_eq!(std::fs::read_to_string(kept.join("x/0100F2C0115B6000/0/old.dat")).unwrap(), "old");
 
-        move_saves(&inst(&ryu), &inst(&eden), &keep).unwrap();
+        move_saves(&inst(&ryu), &inst(&eden), &keep, None, None).unwrap();
         assert_eq!(std::fs::read_to_string(eden.join("0000000000000000/FFFFFFFFFFFFFFFF0000000000000001/0100F2C0115B6000/save.dat")).unwrap(), "zelda");
-        move_saves(&inst(&yuzu), &inst(&eden), &keep).unwrap();
+        move_saves(&inst(&yuzu), &inst(&eden), &keep, None, None).unwrap();
         assert!(eden.join("0000000000000000/FFFFFFFFFFFFFFFF0000000000000001/01006F8002326000/save.dat").exists());
 
         let n3ds = d.join("Citra/sdmc/Nintendo 3DS");
         put(&n3ds.join("0000/1111/title/00040000/00055D00/data/00000001/main"), "pokemon");
         let azahar = d.join("Azahar/sdmc/Nintendo 3DS");
         std::fs::create_dir_all(&azahar).unwrap();
-        assert!(move_saves(&inst(&n3ds), &inst(&eden), &keep).is_err(), "3DS saves never go to a Switch emulator");
-        move_saves(&inst(&n3ds), &inst(&azahar), &keep).unwrap();
+        assert!(move_saves(&inst(&n3ds), &inst(&eden), &keep, None, None).is_err(), "3DS saves never go to a Switch emulator");
+        move_saves(&inst(&n3ds), &inst(&azahar), &keep, None, None).unwrap();
         assert!(azahar.join("0000/1111/title/00040000/00055D00/data/00000001/main").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn picks_profile_and_moves_device_saves() {
+        let d = std::env::temp_dir().join(format!("sv-emuprof-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let yuzu = d.join("yuzu/nand/user/save/0000000000000000");
+        let (big, small) = ("A1B2C3D4E5F60718293A4B5C6D7E8F90", "00000000000000000000000000000ABC");
+        put(&yuzu.join(big).join("0100F2C0115B6000/a"), "big1");
+        put(&yuzu.join(big).join("01006F8002326000/a"), "big2");
+        put(&yuzu.join(small).join("0100F2C0115B6000/a"), "small");
+        put(&yuzu.join(ZERO_USER).join("0100A3D008C5C000/a"), "device");
+        let yuzu = d.join("yuzu/nand/user/save");
+        let inst = |root: &Path| Install { emu: "x".into(), layout: layout_of(root).unwrap(), root: root.to_path_buf() };
+        let y = inst(&yuzu);
+        let p = profiles(&y).unwrap();
+        assert_eq!(p, vec![(big.to_string(), 2), (small.to_string(), 1)], "most games first, device user left out");
+
+        // Ryujinx knows zelda for user 1 and the device save.
+        let ryu = d.join("Ryujinx/bis/user/save");
+        let mut idx = b"IMKV".to_vec();
+        idx.extend(0u32.to_le_bytes());
+        idx.extend(2u32.to_le_bytes());
+        idx.extend(imen(0x0100F2C0115B6000, 1, ACCOUNT, 1));
+        idx.extend(imen(0x0100A3D008C5C000, 0, DEVICE, 2));
+        put(&d.join("Ryujinx/bis/system/save/8000000000000000/0/imkvdb.arc"), "");
+        std::fs::write(d.join("Ryujinx/bis/system/save/8000000000000000/0/imkvdb.arc"), &idx).unwrap();
+        // Ryujinx makes a save's folder the first time the game starts.
+        std::fs::create_dir_all(ryu.join("0000000000000001/0")).unwrap();
+        std::fs::create_dir_all(ryu.join("0000000000000002/0")).unwrap();
+        let keep = d.join("backups");
+        move_saves(&y, &inst(&ryu), &keep, Some("00000000"), None).unwrap();
+        assert_eq!(std::fs::read_to_string(ryu.join("0000000000000001/0/a")).unwrap(), "small", "the chosen profile, not the biggest");
+        assert_eq!(std::fs::read_to_string(ryu.join("0000000000000002/0/a")).unwrap(), "device");
+        assert!(move_saves(&y, &inst(&ryu), &keep, Some("ffff"), None).is_err(), "unknown profile");
+
+        // Back to a fresh Yuzu-style emulator: the device save lands under the zero user.
+        let eden = d.join("eden/nand/user/save");
+        std::fs::create_dir_all(eden.join("0000000000000000/FFFFFFFFFFFFFFFF0000000000000001")).unwrap();
+        move_saves(&inst(&ryu), &inst(&eden), &keep, None, None).unwrap();
+        assert!(eden.join("0000000000000000").join(ZERO_USER).join("0100A3D008C5C000/a").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -510,7 +616,7 @@ mod tests {
         let linked = std::os::windows::fs::symlink_dir(&yuzu, d.join("eden/nand/user/save")).is_ok();
         if linked {
             let inst = |root: PathBuf| Install { emu: "x".into(), layout: Layout::Yuzu, root };
-            assert!(move_saves(&inst(yuzu.clone()), &inst(d.join("eden/nand/user/save")), &d.join("b")).is_err());
+            assert!(move_saves(&inst(yuzu.clone()), &inst(d.join("eden/nand/user/save")), &d.join("b"), None, None).is_err());
             assert!(yuzu.join("0000000000000000/A1B2C3D4E5F60718293A4B5C6D7E8F90/0100F2C0115B6000/save.dat").exists());
         } // else: Windows without Developer Mode can't make links; Linux runs it.
         let _ = std::fs::remove_dir_all(&d);

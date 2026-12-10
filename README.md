@@ -15,7 +15,7 @@ Back up game saves to zip files, move them anywhere, and restore them to where t
 **2. ضيف ألعابك**
 - دوس **"دوّر على ألعابي المنصّبة"**، يطلعلك كل لعبة سيفاتها موجودة بالحاسبة.
 - أشّر على الألعاب اللي تريدها (أو **"أشّر الكل"**) ودوس **"ضيف المأشّرة"**.
-- لعبة مو منصّبة؟ **"ضيف بالاسم"**. لعبة مو موجودة بالقاعدة؟ **"ضيف بالمجلد"** واختار مجلد السيفات مالها.
+- لعبة مو منصّبة؟ **"ضيف بالاسم"**. لعبة مو موجودة بالقاعدة؟ **"ضيف بالمجلد"**، أو من "ضيف بالاسم" دوس **"لعبتي مو موجودة: باكاب مخصص"**، واختار مجلد السيفات مالها.
 
 **3. سوّي باكاب**
 - اختار اللعبة من **ألعابي**، واكتب ملاحظة إذا تريد (مثلاً "قبل الزعيم")، ودوس **"باكاب هسه"**.
@@ -82,7 +82,7 @@ Back up game saves to zip files, move them anywhere, and restore them to where t
 **2. Add your games**
 - Press **Find my installed games** to see every game with saves on this PC.
 - Tick the ones you want (or **Select all**) and press **Add selected**.
-- Not installed? **Add by name**. Not in the database? **Add by folder** and pick its save folder.
+- Not installed? **Add by name**. Not in the database? **Add by folder**, or **My game isn't here: custom backup** in Add by name, and pick its save folder.
 
 **3. Back up**
 - Pick the game in **My games**, type a note if you like (e.g. "before the boss") and press **Back up now**.
@@ -189,11 +189,11 @@ SaveVault knows where these emulators keep their saves, on Windows and Linux (Fl
 
 A portable emulator in its own folder (RPCS3 always is on Windows): press "Add by folder" and pick the emulator's own folder. The save folder inside it is used, and the emulator counts as the game's program for backup-after-play. This needs both the emulator's program and a known save folder in it (`dev_hdd0\home`, `memcards`, `user\nand\user\save`...). Portable Ryujinx, Citra and Xenia aren't recognized this way (Ryujinx needs two folders): put them in a games folder (`D:\Games\Ryujinx`, `D:\Games\Citra`, `D:\Games\Xenia`) and "Find my installed games" finds them.
 
-**Move saves to another emulator** (Settings → Emulators → Move saves..., or `savevault emu-move` to list and `savevault emu-move <from> <to>`): copies every game's save between Switch emulators (Yuzu, Eden, Suyu, Sudachi, Citron, Ryujinx, either way) or 3DS emulators (Citra, Lime3DS, Azahar). Saves go into the target's user profile; saves already there are first copied to `<backups folder>\Emulator moves\<time>\`. Ryujinx only takes saves of games already started in it once (it finds saves through its own index), and a Yuzu-family target needs a profile, made when you start any game in it once. Close both emulators first. Only per-user saves move (device saves don't), from the user profile with the most games.
+**Move saves to another emulator** (Settings → Emulators → Move saves..., or `savevault emu-move` to list and `savevault emu-move <from> <to>`): copies every game's save between Switch emulators (Yuzu, Eden, Suyu, Sudachi, Citron, Ryujinx, either way) or 3DS emulators (Citra, Lime3DS, Azahar). Saves go into the target's user profile; saves already there are first copied to `<backups folder>\Emulator moves\<time>\`. Ryujinx only takes saves of games already started in it once (it finds saves through its own index), and a Yuzu-family target needs a profile, made when you start any game in it once. Close both emulators first. Device saves (shared by all users) move too. With several profiles, the one with the most games is used; the window has a Profile row to pick another, and the command line takes `--from-profile` / `--to-profile` with the start of the profile's ID (the list shows them).
 
 بالعربي: SaveVault يعرف وين تنحفظ سيفات هالمحاكيات بالويندوز واللينكس: PCSX2 و RPCS3 و shadPS4 و Eden و Yuzu و Suyu و Sudachi و Citron و Ryujinx و DuckStation و Dolphin و PPSSPP و Cemu و Azahar و Lime3DS و Citra و Xenia و Vita3K و RetroArch. المنصّب منها يطلع بـ "دوّر على ألعابي المنصّبة" مثل أي لعبة. إذا المحاكي پورتابل (مثل RPCS3)، دوس "ضيف بالمجلد" واختار مجلد المحاكي نفسه، وسيفاته تنلكه داخله.
 
-**نقل السيفات لمحاكي ثاني:** الإعدادات ← المحاكيات ← انقل السيفات... ينسخ سيف كل لعبة بين محاكيات السويتش (Yuzu و Eden و Suyu و Sudachi و Citron و Ryujinx) أو محاكيات الـ 3DS (Citra و Lime3DS و Azahar). السيفات اللي جانت بالمحاكي الثاني تنحفظ أول بمجلد الباكابات. Ryujinx ياخذ بس سيفات الألعاب اللي اشتغلت بيه مرة، فشغّل اللعبة بيه مرة أول. وسد المحاكيين قبل النقل.
+**نقل السيفات لمحاكي ثاني:** الإعدادات ← المحاكيات ← انقل السيفات... ينسخ سيف كل لعبة بين محاكيات السويتش (Yuzu و Eden و Suyu و Sudachi و Citron و Ryujinx) أو محاكيات الـ 3DS (Citra و Lime3DS و Azahar). السيفات اللي جانت بالمحاكي الثاني تنحفظ أول بمجلد الباكابات. Ryujinx ياخذ بس سيفات الألعاب اللي اشتغلت بيه مرة، فشغّل اللعبة بيه مرة أول. وسد المحاكيين قبل النقل. سيفات الجهاز (المشتركة بين كل البروفايلات) تنتقل هم. إذا عندك أكثر من بروفايل، تكدر تختاره من سطر "البروفايل" بالنافذة.
 
 ## Smaller, faster backups (snapshots)
 New backups are snapshots (`.svb`): a small list of every save file and its hash. File contents are stored once in `<game>\data\` (gzip) and shared by all snapshots of that game, so a file that didn't change takes no space and isn't read again. Deleting or pruning backups also removes stored files nothing uses anymore. Export always writes a normal `.zip`. Old `.zip` backups keep working. Turn it off in Settings (or `set-plain true`) to get a full zip every time.

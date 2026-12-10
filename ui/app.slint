@@ -354,7 +354,12 @@ export component AppWindow inherits Window {
     in-out property <int> emu-from;
     in-out property <int> emu-to: 1;
     callback open-emu-move();
-    callback emu-move(int, int);
+    in property <[string]> emu-from-profiles;
+    in property <[string]> emu-to-profiles;
+    in-out property <int> emu-from-profile;
+    in-out property <int> emu-to-profile;
+    callback emu-picked();
+    callback emu-move(int, int, string, string);
     callback set-hotkey(bool);
     callback choose-mirror();
     callback mirror-off();
@@ -1003,7 +1008,21 @@ export component AppWindow inherits Window {
                 }
             }
         }
+        if q.text != "" && root.hits.length == 0: Muted {
+            text: L.t("Not in the database. Add it by hand: pick its save folder.", "مو موجودة بقاعدة البيانات. ضيفها بإيدك: اختار مجلد سيفاتها.");
+            wrap: word-wrap;
+        }
         HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: L.t("My game isn't here: custom backup...", "لعبتي مو موجودة: باكاب مخصص...");
+                primary: q.text != "" && root.hits.length == 0;
+                clicked => {
+                    root.folder-name = q.text;
+                    root.folder-path = "";
+                    root.dialog = "folder";
+                }
+            }
             Rectangle { horizontal-stretch: 1; }
             Button {
                 text: L.t("Close", "سد");
@@ -1560,6 +1579,7 @@ export component AppWindow inherits Window {
                 model: root.emu-names;
                 current-index <=> root.emu-from;
                 enabled: root.emu-names.length > 0;
+                selected => { root.emu-picked(); }
             }
             T { text: L.t("to", "إلى"); vertical-alignment: center; }
             ComboBox {
@@ -1567,6 +1587,27 @@ export component AppWindow inherits Window {
                 model: root.emu-names;
                 current-index <=> root.emu-to;
                 enabled: root.emu-names.length > 0;
+                selected => { root.emu-picked(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        // Switch only: which user profile (the one with the most games comes first).
+        HorizontalLayout {
+            spacing: 8px;
+            visible: root.emu-from-profiles.length > 0 || root.emu-to-profiles.length > 0;
+            T { text: L.t("Profile", "البروفايل"); vertical-alignment: center; }
+            ComboBox {
+                width: 250px;
+                model: root.emu-from-profiles;
+                current-index <=> root.emu-from-profile;
+                enabled: root.emu-from-profiles.length > 1;
+            }
+            T { text: L.t("to", "إلى"); vertical-alignment: center; }
+            ComboBox {
+                width: 250px;
+                model: root.emu-to-profiles;
+                current-index <=> root.emu-to-profile;
+                enabled: root.emu-to-profiles.length > 1;
             }
             Rectangle { horizontal-stretch: 1; }
         }
@@ -1581,7 +1622,11 @@ export component AppWindow inherits Window {
                 text: L.t("Move", "انقل");
                 primary: true;
                 enabled: root.emu-names.length > 1 && root.emu-from != root.emu-to && !root.busy;
-                clicked => { root.emu-move(root.emu-from, root.emu-to); }
+                clicked => {
+                    root.emu-move(root.emu-from, root.emu-to,
+                        root.emu-from-profiles.length > 0 ? root.emu-from-profiles[root.emu-from-profile] : "",
+                        root.emu-to-profiles.length > 0 ? root.emu-to-profiles[root.emu-to-profile] : "");
+                }
             }
         }
     }
