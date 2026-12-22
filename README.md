@@ -283,6 +283,11 @@ Linux (e.g. Ubuntu, or WSL): install Rust and `libfontconfig1-dev libxkbcommon-d
 
 GitHub Actions (`.github/workflows/build.yml`) builds and tests both on every push, and attaches the Windows zip and installer (Inno Setup, `installer/savevault.iss`) and the Linux tar.gz, .deb (cargo-deb), .rpm (cargo-generate-rpm) and Arch package (`installer/PKGBUILD`, built with makepkg in an Arch container) to each published release. Before that, the .rpm and the Arch package are installed in Fedora and Arch containers and checked.
 
+## Roadmap / الخطة
+What comes next (Android version, winget / AUR, code signing): [ROADMAP.md](ROADMAP.md).
+
+الشي الجاي (نسخة الأندرويد، winget و AUR، توقيع البرنامج): [ROADMAP.md](ROADMAP.md).
+
 ## License
 GPL-3.0-or-later (see `LICENSE`): use, change and share SaveVault freely; changed versions you share must stay open under the same license.
 
