@@ -83,27 +83,57 @@ fn autostart_file() -> PathBuf {
     dirs::config_dir().unwrap_or_default().join("autostart").join("savevault-helper.desktop")
 }
 
+/// Linux: the login service. Window managers such as Hyprland don't run ~/.config/autostart,
+/// so systemd starts the helper; the autostart file is only for systems without it.
+#[cfg(not(windows))]
+const SERVICE: &str = "savevault-helper.service";
+
 #[cfg(not(windows))]
 fn set_autostart(on: bool) -> Result<()> {
-    let f = autostart_file();
+    let desktop = autostart_file();
+    let dir = crate::systemd_dir()?;
     if !on {
-        let _ = std::fs::remove_file(&f);
+        let _ = crate::systemctl(&["disable", SERVICE]);
+        let _ = std::fs::remove_file(dir.join(SERVICE));
+        let _ = std::fs::remove_file(&desktop);
         return Ok(());
     }
-    std::fs::create_dir_all(f.parent().context("no config folder")?)?;
+    let program = exe()?;
+    let unit = format!(
+        "[Unit]\nDescription=SaveVault: back up each game right after it closes\n\n[Service]\nExecStart={} --watch\n\n[Install]\nWantedBy=default.target\n",
+        crate::systemd_quote(&program)
+    );
+    // Already set up (every window open comes through here): leave systemd alone.
+    if std::fs::read_to_string(dir.join(SERVICE)).is_ok_and(|old| old == unit) && dir.join("default.target.wants").join(SERVICE).exists() {
+        return Ok(());
+    }
+    let service = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(dir.join(SERVICE), unit))
+        .map_err(anyhow::Error::from)
+        .and_then(|()| crate::systemctl(&["daemon-reload"]))
+        .and_then(|()| crate::systemctl(&["enable", SERVICE]));
+    match service {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&desktop); // never start it twice
+            return Ok(());
+        }
+        Err(e) => say!("No systemd service ({e:#}); using the autostart folder instead."),
+    }
+    std::fs::create_dir_all(desktop.parent().context("no config folder")?)?;
     // Exec quoting: the path in double quotes, with `"`, `` ` ``, `$` and `\` escaped.
-    let exe = exe()?.display().to_string().replace('\\', r"\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$");
+    let exe = program.display().to_string().replace('\\', r"\\").replace('"', "\\\"").replace('`', "\\`").replace('$', "\\$");
     std::fs::write(
-        &f,
+        &desktop,
         format!("[Desktop Entry]\nType=Application\nName=SaveVault Helper\nComment=Backs up each game right after it closes\nExec=\"{exe}\" --watch\nX-GNOME-Autostart-enabled=true\nNoDisplay=true\n"),
     )
-    .with_context(|| format!("can't write {}", f.display()))?;
+    .with_context(|| format!("can't write {}", desktop.display()))?;
     Ok(())
 }
 
 #[cfg(not(windows))]
 pub fn autostart_on() -> bool {
     autostart_file().exists()
+        || crate::systemd_dir().is_ok_and(|d| d.join("default.target.wants").join(SERVICE).exists())
 }
 
 #[cfg(windows)]
@@ -178,6 +208,26 @@ pub fn reload() {
             PostMessageW(h, WM_APP + 3, 0, 0);
         }
     }
+}
+
+/// A desktop notification on Linux, through `notify-send`. (Windows uses the tray icon's.)
+pub fn desktop_notify(title: &str, body: &str) {
+    if !cfg!(windows) {
+        let _ = std::process::Command::new("notify-send").args(["--app-name=SaveVault", title, body]).status();
+    }
+}
+
+/// When the window opens: brings the helper back if it's wanted (an update's Setup closes it),
+/// and on Linux moves an older autostart-only setup to the login service.
+pub fn resume(cfg: &Config) {
+    if !(cfg.watch || cfg.hotkey) {
+        return;
+    }
+    #[cfg(not(windows))]
+    if let Err(e) = set_autostart(true) {
+        say!("{e:#}");
+    }
+    let _ = start();
 }
 
 /// The helper runs when it has a job: watching games or listening for the hotkey.
@@ -642,9 +692,7 @@ pub fn run() {
     if let Err(e) = std::fs::write(pid_file(), std::process::id().to_string()) {
         say!("Can't write {}: {e}", pid_file().display());
     }
-    let notify = |title: String, body: String| {
-        let _ = std::process::Command::new("notify-send").args(["--app-name=SaveVault", &title, &body]).status();
-    };
+    let notify = |title: String, body: String| desktop_notify(&title, &body);
     let on_event = |e: watch::Event| match e {
         watch::Event::Started(g) => say!("{g} started"),
         watch::Event::BackedUp(g) => {

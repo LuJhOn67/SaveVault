@@ -854,6 +854,8 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     let ui = AppWindow::new()?;
+    // Matches savevault.desktop, so GNOME and others show our name and icon for the window.
+    let _ = slint::set_xdg_app_id("savevault");
     let arabic = Config::load().map(|c| c.lang == "ar").unwrap_or(false);
     i18n::set_arabic(arabic);
     ui.global::<L>().set_ar(arabic);
@@ -1760,10 +1762,7 @@ This can't be undone.", "تمسح باكاب {when}؟
     // Tell about a newer release once per start; no internet = no banner.
     #[cfg(windows)]
     savevault::update::remove_old();
-    // An update's Setup closes the helper; bring it back if it's wanted.
-    if st(|s| s.cfg.watch || s.cfg.hotkey) {
-        let _ = helper::start();
-    }
+    st(|s| helper::resume(&s.cfg));
     let update_url: std::sync::Arc<std::sync::Mutex<String>> = Default::default();
     {
         let weak = ui.as_weak();

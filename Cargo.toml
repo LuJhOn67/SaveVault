@@ -10,6 +10,8 @@ license = "GPL-3.0-or-later"
 [package.metadata.deb]
 maintainer = "SaveVault <https://github.com/LuJhOn67/SaveVault/issues>"
 section = "games"
+# Notifications, the second-copy password, and the folder picker on window managers like Hyprland.
+recommends = "libnotify-bin, libsecret-tools, xdg-desktop-portal-gtk | xdg-desktop-portal-gnome | xdg-desktop-portal-kde"
 extended-description = "Backs up game saves (50,000+ games known) to zip files or snapshots, and restores them where the game reads them. Finds Steam games played through Proton."
 assets = [
     ["target/release/savevault", "usr/bin/", "755"],
@@ -28,6 +30,12 @@ assets = [
     { source = "installer/savevault.desktop", dest = "/usr/share/applications/savevault.desktop", mode = "644" },
     { source = "ui/icon.png", dest = "/usr/share/pixmaps/savevault.png", mode = "644" },
 ]
+
+# Named by program so Fedora and openSUSE both find them.
+[package.metadata.generate-rpm.recommends]
+"/usr/bin/notify-send" = "*"
+"/usr/bin/secret-tool" = "*"
+"xdg-desktop-portal-gtk" = "*"
 
 [package.metadata.generate-rpm.requires]
 "libxkbcommon.so.0()(64bit)" = "*"

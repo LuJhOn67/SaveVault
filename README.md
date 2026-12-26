@@ -255,12 +255,16 @@ The packages install `savevault-gui` (the window, in the app menu) and `savevaul
 Any other distro: `SaveVault-linux-x86_64.tar.gz`, which has the same window (`SaveVault`) and command line (`savevault-cli`). Unpack it and run `./SaveVault`. Steam is found in `~/.steam/steam`, `~/.local/share/Steam` or the Flatpak folder, with all its libraries. Windows games played through Proton are found inside their Proton prefix (`steamapps/compatdata/<id>/pfx`), and native Linux games through their Linux save folders (`~/.local/share`, `~/.config`). Settings: `~/.config/SaveVault/config.toml`. Backups, snapshots, check, compare, second copy, restore all and last hope work the same. A backup made on Windows restores into the game's Proton prefix (`AppData`, `Documents`, `Saved Games`... of `steamuser`); start the game once through Steam first so the prefix exists.
 
 On Linux:
-- **Back up when I close a game** runs a small helper without an icon (`SaveVault --watch`), started at login from `~/.config/autostart/savevault-helper.desktop`. It finds Proton games through the `.exe` on wine's command line and shows notifications with `notify-send`. Log: `watch.log` next to the config.
+- **Back up when I close a game** runs a small helper without an icon (`SaveVault --watch`), started at login by a systemd user service (`~/.config/systemd/user/savevault-helper.service`), so it also starts on Hyprland and other window managers; without systemd it uses `~/.config/autostart`. It finds Proton games through the `.exe` on wine's command line and shows notifications with `notify-send`. Log: `watch.log` next to the config.
 - **Every few hours** is a systemd user timer (`~/.config/systemd/user/savevault-auto.timer`); `systemctl --user list-timers` shows it.
 - **The second-copy password** is kept in the desktop keyring (GNOME Keyring, KWallet...) through `secret-tool` (package `libsecret-tools` on Debian/Ubuntu).
+- **A quick key:** bind `savevault backup --running` to a key in your desktop (the `.tar.gz` calls it `savevault-cli`, with its full path); it backs up the game you are playing and shows a notification. A game added by folder needs `savevault set-exe` to be seen running.
+  - Hyprland 0.55+: `hl.bind("CTRL + SHIFT + F5", hl.dsp.exec_cmd("savevault backup --running"))`; older: `bind = CTRL SHIFT, F5, exec, savevault backup --running`
+  - GNOME: Settings, Keyboard, Custom Shortcuts. KDE: System Settings, Shortcuts, Add Command.
+- **Hyprland and other window managers** also need a notification daemon (e.g. `mako`), a keyring (e.g. `gnome-keyring`) for the second-copy password, and `xdg-desktop-portal-gtk` for the folder picker. GNOME and KDE already have these.
 - Windows only: the Ctrl+Shift+F5 quick key (Wayland doesn't let a program catch keys pressed in other windows) and registry saves.
 
-بالعربي: نسخة لينكس بنفس النافذة. تلكه ألعاب ستيم اللي تشتغل بـ Proton وألعاب اللينكس الأصلية. الباكاب لمن تسد اللعبة، والباكاب كل كم ساعة، وكلمة السر كلها تشتغل باللينكس هم. بس الزر السريع للويندوز.
+بالعربي: نسخة لينكس بنفس النافذة. تلكه ألعاب ستيم اللي تشتغل بـ Proton وألعاب اللينكس الأصلية. الباكاب لمن تسد اللعبة، والباكاب كل كم ساعة، وكلمة السر كلها تشتغل باللينكس هم. الزر السريع المدمج بس للويندوز، وباللينكس تربط `savevault backup --running` بزر من إعدادات الواجهة. على Hyprland تحتاج هم برنامج إشعارات و keyring و `xdg-desktop-portal-gtk`.
 
 ## Restore all
 "Restore all" (`restore --all`) puts every game's newest backup back where the game reads it. "before-restore" safety copies are never picked. Games that have backups in the folder but aren't in the list (new PC, fresh Windows) are added first.

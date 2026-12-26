@@ -43,6 +43,9 @@ enum Cmd {
         /// Skip games whose saves haven't changed since a backup
         #[arg(long)]
         changed_only: bool,
+        /// Back up the games running right now (to bind to a key in your desktop's settings)
+        #[arg(long, conflicts_with_all = ["name", "all"])]
+        running: bool,
     },
     /// Put a backup back (the game's newest one, unless --pick or --file)
     Restore {
@@ -296,8 +299,21 @@ fn run(cmd: Cmd) -> Result<()> {
             add_db_games(&mut cfg, &[g])?;
         }
         Cmd::Remove { name } => remove_game(&mut cfg, &name)?,
-        Cmd::Backup { name, all, dest, note, changed_only } => {
-            let names: Vec<String> = if all {
+        Cmd::Backup { name, all, dest, mut note, mut changed_only, running } => {
+            let names: Vec<String> = if running {
+                savevault::i18n::set_arabic(cfg.lang == "ar"); // the notification follows the window's language
+                changed_only = true; // pressing the key twice mustn't make two backups
+                note.get_or_insert_with(|| "quick".into());
+                let marks = watch::game_marks(&cfg, &mut ctx);
+                // Not browsers: one is nearly always open, and an open browser can't be backed up.
+                let games: Vec<String> = watch::running_games(&marks).into_iter().filter(|g| savevault::browsers::programs(g).is_empty()).collect();
+                if games.is_empty() {
+                    let title = tr!("No game is running", "ماكو لعبة شغّالة");
+                    helper::desktop_notify(&title, &tr!("Nothing was backed up.", "ما انسوى أي باكاب."));
+                    bail!("none of your games are running");
+                }
+                games
+            } else if all {
                 cfg.games.iter().map(|g| g.name.clone()).collect()
             } else {
                 vec![name.context("give a game name, or --all")?]
@@ -305,20 +321,40 @@ fn run(cmd: Cmd) -> Result<()> {
             if names.is_empty() {
                 bail!("no games added yet (try: savevault detect --add)");
             }
-            let mut failed = 0;
+            let (mut saved, mut failed) = (vec![], 0);
             for n in &names {
                 let r = if changed_only && dest.is_none() {
                     backup_if_changed(&cfg, &mut ctx, n, note.as_deref()).map(|done| {
-                        if !done {
+                        if done {
+                            saved.push(n.clone());
+                        } else {
                             println!("  {n}: unchanged");
                         }
                     })
                 } else {
-                    backup_one(&cfg, &mut ctx, n, dest.as_deref(), note.as_deref()).map(|_| ())
+                    backup_one(&cfg, &mut ctx, n, dest.as_deref(), note.as_deref()).map(|done| {
+                        if done {
+                            saved.push(n.clone());
+                        }
+                    })
                 };
                 if let Err(e) = r {
                     eprintln!("  {n}: FAILED: {e:#}");
+                    if running {
+                        helper::desktop_notify(&tr!("Couldn't back up {n}", "ما كدرت أسوي باكاب لـ {n}"), &format!("{e:#}"));
+                    }
                     failed += 1;
+                }
+            }
+            // Run from a key press there's no terminal to read, so say it on the desktop.
+            if running && failed == 0 {
+                if saved.is_empty() {
+                    // Unchanged, or an online-only game that's skipped: don't claim it was saved now.
+                    let games = names.join(", ");
+                    helper::desktop_notify(&tr!("No new backup", "ماكو باكاب جديد"), &tr!("Nothing to save: {games}", "ماكو شي جديد ينحفظ: {games}"));
+                } else {
+                    let games = saved.join(", ");
+                    helper::desktop_notify(&tr!("Saved: {games}", "انحفظ: {games}"), "");
                 }
             }
             if failed > 0 {
@@ -534,7 +570,7 @@ fn run(cmd: Cmd) -> Result<()> {
             WatchCmd::Status => {
                 println!("Back up when a game closes: {}", if cfg.watch { "on" } else { "off" });
                 println!("Helper running: {}", if helper::is_running() { "yes" } else { "no" });
-                println!("Starts with Windows: {}", if helper::autostart_on() { "yes" } else { "no" });
+                println!("Starts when you log in: {}", if helper::autostart_on() { "yes" } else { "no" });
                 let marks = watch::game_marks(&cfg, &mut ctx);
                 println!("Games it can see start and stop: {} of {}", marks.len(), cfg.games.len());
                 for (n, m) in &marks {

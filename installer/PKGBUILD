@@ -10,6 +10,9 @@ url="https://github.com/LuJhOn67/SaveVault"
 license=('GPL-3.0-or-later')
 # The window links fontconfig and loads libxkbcommon at runtime.
 depends=('glibc' 'gcc-libs' 'fontconfig' 'libxkbcommon' 'libxkbcommon-x11')
+optdepends=('libnotify: notifications after a backup'
+            'libsecret: keep the second-copy password (needs a keyring, e.g. gnome-keyring)'
+            'xdg-desktop-portal-gtk: folder picker on Hyprland and other window managers')
 options=('!debug' '!strip')
 
 package() {

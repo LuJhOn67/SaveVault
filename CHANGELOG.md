@@ -1,5 +1,19 @@
 # SaveVault changelog
 
+## Next version
+
+### بالعربي
+- **لينكس، Hyprland وأمثاله:** الباكاب لمن تسد اللعبة صار يشتغل بعد إعادة التشغيل (خدمة systemd).
+- **لينكس:** أمر `savevault backup --running` يسوي باكاب للعبة الشغالة، تربطه بأي زر من إعدادات الواجهة.
+- **الحزم** تقترح الأدوات اللي يحتاجها البرنامج (الإشعارات وكلمة السر ونافذة المجلدات).
+- **أيقونة النافذة** على GNOME وغيره تنربط بالبرنامج.
+
+### English
+- **Linux, Hyprland and friends:** backing up when a game closes now starts again after a reboot (systemd service).
+- **Linux:** `savevault backup --running` backs up the game you're playing; bind it to a key in your desktop.
+- **Packages** suggest the tools the program uses (notifications, password keyring, folder picker).
+- **Window icon:** the window is now tied to its menu entry on GNOME and others.
+
 ## v1.3 (2026-12-10)
 
 ### بالعربي

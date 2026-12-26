@@ -806,18 +806,28 @@ pub fn set_auto(cfg: &mut Config, hours: u32) -> Result<()> {
     Ok(())
 }
 
+/// Where this user's own systemd units live.
+pub(crate) fn systemd_dir() -> Result<PathBuf> {
+    Ok(dirs::config_dir().context("no config folder")?.join("systemd").join("user"))
+}
+
+pub(crate) fn systemctl(args: &[&str]) -> Result<()> {
+    let out = std::process::Command::new("systemctl").arg("--user").args(args).output().context("couldn't run systemctl (no systemd?)")?;
+    if !out.status.success() {
+        bail!("systemctl {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
+    }
+    Ok(())
+}
+
+/// A program path for `ExecStart=`: in double quotes, `\` and `"` escaped, `%` doubled.
+pub(crate) fn systemd_quote(path: &Path) -> String {
+    format!("\"{}\"", path.display().to_string().replace('\\', r"\\").replace('"', "\\\"").replace('%', "%%"))
+}
+
 /// Linux: automatic backups through a systemd user timer (`savevault-auto.timer`).
 fn set_auto_systemd(cfg: &mut Config, hours: u32) -> Result<()> {
-    use std::process::Command;
-    let dir = dirs::config_dir().context("no config folder")?.join("systemd").join("user");
+    let dir = systemd_dir()?;
     let (service, timer) = (dir.join("savevault-auto.service"), dir.join("savevault-auto.timer"));
-    let systemctl = |args: &[&str]| -> Result<()> {
-        let out = Command::new("systemctl").arg("--user").args(args).output().context("couldn't run systemctl (no systemd?)")?;
-        if !out.status.success() {
-            bail!("systemctl {} failed: {}", args.join(" "), String::from_utf8_lossy(&out.stderr).trim());
-        }
-        Ok(())
-    };
     if hours == 0 {
         let _ = systemctl(&["disable", "--now", "savevault-auto.timer"]);
         let _ = std::fs::remove_file(&timer);
@@ -829,11 +839,10 @@ fn set_auto_systemd(cfg: &mut Config, hours: u32) -> Result<()> {
         return Ok(());
     }
     std::fs::create_dir_all(&dir)?;
-    // systemd quoting: the path in double quotes, `\` and `"` escaped, `%` doubled.
-    let exe = std::env::current_exe()?.display().to_string().replace('\\', r"\\").replace('"', "\\\"").replace('%', "%%");
+    let exe = systemd_quote(&std::env::current_exe()?);
     std::fs::write(
         &service,
-        format!("[Unit]\nDescription=SaveVault: back up game saves that changed\n\n[Service]\nType=oneshot\nExecStart=\"{exe}\" --auto\n"),
+        format!("[Unit]\nDescription=SaveVault: back up game saves that changed\n\n[Service]\nType=oneshot\nExecStart={exe} --auto\n"),
     )?;
     // First run 15 minutes after login (or after turning it on), then every `hours`.
     std::fs::write(
